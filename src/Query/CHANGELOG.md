@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `QueryBuilder::forUpdate(bool $skipLocked = false)` to lock the rows selected by `fetchOne()`/`fetchAll()`/`fetchColumn()` as part of the builder state: a blocking `FOR UPDATE` by default, `FOR UPDATE SKIP LOCKED` on request (plain `FOR UPDATE` when the driver does not support it, no clause on SQLite). The lock never applies to `count()`, `exists()`, `getStatement()`, sub statements or pagination queries (#217)
+- `QueryBuilder::resetLock()` to remove the lock clause from the next queries; it does not release locks already acquired (#217)
+- `Component\Lock` and `Clause\Lock` (#217)
+
+### Changed
+
+- Paginators remove the builder lock from the queries they run (the original builder keeps it) (#217)
+
+### Deprecated
+
+- `lock` and `skipLocked` parameters of `QueryBuilder::fetchOne()`/`fetchAll()`/`fetchColumn()`, and the protected `QueryBuilder::addLockForUpdate()`: use `forUpdate()` instead, removal in 2.0. Locking with `lock: true` triggers a single `E_USER_DEPRECATED` (replacing the 1.6 deprecation about omitting `skipLocked`), behaves as before and takes precedence over the builder lock (#217)
+
 ## [1.6.0] - 2026-10-18
 
 ### Added

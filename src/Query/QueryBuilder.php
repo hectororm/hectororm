@@ -33,6 +33,7 @@ use Hector\Query\Clause\Group;
 use Hector\Query\Clause\Having;
 use Hector\Query\Clause\Join;
 use Hector\Query\Clause\Limit;
+use Hector\Query\Clause\Lock;
 use Hector\Query\Clause\Order;
 use Hector\Query\Clause\Where;
 use Hector\Query\Pagination\QueryCursorPaginator;
@@ -53,6 +54,7 @@ class QueryBuilder implements CompoundStatementInterface
     use Having;
     use Order;
     use Limit;
+    use Lock;
 
     protected bool $distinct = false;
     protected bool $ignore = false;
@@ -81,6 +83,7 @@ class QueryBuilder implements CompoundStatementInterface
         $this->having = clone $this->having;
         $this->order = clone $this->order;
         $this->limit = clone $this->limit;
+        $this->lock = clone $this->lock;
 
         $this->columns->builder = $this;
         $this->from->builder = $this;
@@ -90,6 +93,7 @@ class QueryBuilder implements CompoundStatementInterface
         $this->having->builder = $this;
         $this->order->builder = $this;
         $this->limit->builder = $this;
+        $this->lock->builder = $this;
     }
 
     /**
@@ -108,7 +112,8 @@ class QueryBuilder implements CompoundStatementInterface
             ->resetGroup()
             ->resetHaving()
             ->resetOrder()
-            ->resetLimit();
+            ->resetLimit()
+            ->resetLock();
         $this->distinct = false;
         $this->ignore = false;
 
@@ -290,9 +295,11 @@ class QueryBuilder implements CompoundStatementInterface
     /**
      * Fetch one.
      *
-     * @param bool $lock Lock for update
-     * @param bool|null $skipLocked Skip rows already locked instead of waiting for them (if supported by driver);
-     *                             null is deprecated and behaves as true, pass it explicitly (default false in 2.0)
+     * Rows are locked when requested with forUpdate().
+     *
+     * @param bool $lock Deprecated, use forUpdate() instead: lock for update
+     * @param bool|null $skipLocked Deprecated, use forUpdate() instead: skip rows already locked instead of waiting
+     *                              for them (if supported by driver); null behaves as true
      *
      * @return array|null
      */
@@ -302,9 +309,7 @@ class QueryBuilder implements CompoundStatementInterface
         $driverInfo = $this->connection->getDriverInfo();
 
         $binds = new BindParamList();
-        $statement = $select->getStatement($binds, $driverInfo);
-
-        true === $lock && $statement = $this->addLockForUpdate($statement, $skipLocked);
+        $statement = $this->applyLock($select->getStatement($binds, $driverInfo), $lock, $skipLocked);
 
         return $this->connection->fetchOne($statement, $binds->getArrayCopy());
     }
@@ -312,9 +317,11 @@ class QueryBuilder implements CompoundStatementInterface
     /**
      * Fetch all.
      *
-     * @param bool $lock Lock for update
-     * @param bool|null $skipLocked Skip rows already locked instead of waiting for them (if supported by driver);
-     *                             null is deprecated and behaves as true, pass it explicitly (default false in 2.0)
+     * Rows are locked when requested with forUpdate().
+     *
+     * @param bool $lock Deprecated, use forUpdate() instead: lock for update
+     * @param bool|null $skipLocked Deprecated, use forUpdate() instead: skip rows already locked instead of waiting
+     *                              for them (if supported by driver); null behaves as true
      *
      * @return Generator<array>
      */
@@ -324,9 +331,7 @@ class QueryBuilder implements CompoundStatementInterface
         $driverInfo = $this->connection->getDriverInfo();
 
         $binds = new BindParamList();
-        $statement = $select->getStatement($binds, $driverInfo);
-
-        true === $lock && $statement = $this->addLockForUpdate($statement, $skipLocked);
+        $statement = $this->applyLock($select->getStatement($binds, $driverInfo), $lock, $skipLocked);
 
         yield from $this->connection->fetchAll($statement, $binds->getArrayCopy());
     }
@@ -334,10 +339,12 @@ class QueryBuilder implements CompoundStatementInterface
     /**
      * Fetch all.
      *
+     * Rows are locked when requested with forUpdate().
+     *
      * @param int $column
-     * @param bool $lock Lock for update
-     * @param bool|null $skipLocked Skip rows already locked instead of waiting for them (if supported by driver);
-     *                             null is deprecated and behaves as true, pass it explicitly (default false in 2.0)
+     * @param bool $lock Deprecated, use forUpdate() instead: lock for update
+     * @param bool|null $skipLocked Deprecated, use forUpdate() instead: skip rows already locked instead of waiting
+     *                              for them (if supported by driver); null behaves as true
      *
      * @return Generator<mixed>
      */
@@ -347,11 +354,36 @@ class QueryBuilder implements CompoundStatementInterface
         $driverInfo = $this->connection->getDriverInfo();
 
         $binds = new BindParamList();
-        $statement = $select->getStatement($binds, $driverInfo);
-
-        true === $lock && $statement = $this->addLockForUpdate($statement, $skipLocked);
+        $statement = $this->applyLock($select->getStatement($binds, $driverInfo), $lock, $skipLocked);
 
         yield from $this->connection->fetchColumn($statement, $binds->getArrayCopy(), $column);
+    }
+
+    /**
+     * Append the lock clause to a fetch statement.
+     *
+     * The lock only applies to the top-level SELECT of fetch methods, never to count, exists or sub statements.
+     * The deprecated $lock parameter of fetch methods takes precedence over the builder lock.
+     *
+     * @param string $statement
+     * @param bool $lock
+     * @param bool|null $skipLocked
+     *
+     * @return string
+     */
+    private function applyLock(string $statement, bool $lock, ?bool $skipLocked): string
+    {
+        if (true === $lock) {
+            return $this->addLockForUpdate($statement, $skipLocked);
+        }
+
+        $clause = $this->lock->getStatement(new BindParamList(), $this->connection->getDriverInfo());
+
+        if (null === $clause) {
+            return $statement;
+        }
+
+        return $statement . ' ' . $clause;
     }
 
     /**
@@ -359,35 +391,28 @@ class QueryBuilder implements CompoundStatementInterface
      *
      * @param string $statement
      * @param bool|null $skipLocked Skip rows already locked instead of waiting for them (if supported by driver);
-     *                             null is deprecated and behaves as true, pass it explicitly (default false in 2.0)
+     *                             null behaves as true
      *
      * @return string
+     * @deprecated since 1.7, use forUpdate() instead; will be removed in 2.0
      */
     protected function addLockForUpdate(string $statement, ?bool $skipLocked = null): string
     {
-        if (null === $skipLocked) {
-            trigger_error(
-                'Locking rows without the $skipLocked parameter is deprecated, pass it explicitly: ' .
-                'it currently defaults to true (FOR UPDATE SKIP LOCKED) and will default to false ' .
-                '(blocking FOR UPDATE) in 2.0.',
-                E_USER_DEPRECATED
-            );
+        trigger_error(
+            'Locking rows with the $lock parameter of fetchOne()/fetchAll()/fetchColumn() is deprecated ' .
+            'and will be removed in 2.0, use forUpdate() instead.',
+            E_USER_DEPRECATED
+        );
 
-            $skipLocked = true;
+        $lock = new Component\Lock($this);
+        $lock->setLock(Component\Lock::FOR_UPDATE, $skipLocked ?? true);
+        $clause = $lock->getStatement(new BindParamList(), $this->connection->getDriverInfo());
+
+        if (null === $clause) {
+            return $statement;
         }
 
-        $capabilities = $this->connection->getDriverInfo()->getCapabilities();
-
-        // SKIP LOCKED excludes rows locked by another transaction from the result instead of waiting
-        // for them: only emit it when requested. Fall back to a plain FOR UPDATE when the driver locks
-        // rows but does not support SKIP LOCKED (e.g. MySQL < 8.0).
-        $clause = match (true) {
-            true === $skipLocked && $capabilities->hasLockAndSkip() => ' FOR UPDATE SKIP LOCKED',
-            $capabilities->hasLock() => ' FOR UPDATE',
-            default => '',
-        };
-
-        return $statement . $clause;
+        return $statement . ' ' . $clause;
     }
 
     /**
