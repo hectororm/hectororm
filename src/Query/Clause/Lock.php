@@ -51,4 +51,22 @@ trait Lock
 
         return $this;
     }
+
+    /**
+     * Lock selected rows in share mode (FOR SHARE, or LOCK IN SHARE MODE depending on the driver).
+     *
+     * Other transactions can read and share-lock the rows, but cannot modify or delete them until the end of the
+     * transaction. Requires an active transaction: locks are released on commit or rollback.
+     *
+     * @param bool $skipLocked Skip rows already locked by another transaction instead of waiting for them
+     *                         (SKIP LOCKED, if supported by driver)
+     *
+     * @return static
+     */
+    public function forShare(bool $skipLocked = false): static
+    {
+        $this->lock->setLock(Component\Lock::FOR_SHARE, $skipLocked);
+
+        return $this;
+    }
 }

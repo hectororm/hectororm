@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DriverCapabilities::hasForShare()`: whether the engine supports the `FOR SHARE` syntax for shared row locks (MySQL 8.0+, PostgreSQL); engines locking rows without it use `LOCK IN SHARE MODE` (MySQL < 8.0, MariaDB). Third-party `DriverCapabilities` implementations must add this method (#219)
+
 ## [1.6.0] - 2026-10-18
 
 ### Added

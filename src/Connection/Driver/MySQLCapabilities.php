@@ -39,6 +39,14 @@ class MySQLCapabilities implements DriverCapabilities
     /**
      * @inheritDoc
      */
+    public function hasForShare(): bool
+    {
+        return version_compare($this->driverInfo->getVersion(), '8.0.0', '>=');
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function hasWindowFunctions(): bool
     {
         return version_compare($this->driverInfo->getVersion(), '8.0.0', '>=');

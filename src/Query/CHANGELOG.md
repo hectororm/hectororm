@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `QueryBuilder::forUpdate(bool $skipLocked = false)` to lock the rows selected by `fetchOne()`/`fetchAll()`/`fetchColumn()` as part of the builder state: a blocking `FOR UPDATE` by default, `FOR UPDATE SKIP LOCKED` on request (plain `FOR UPDATE` when the driver does not support it, no clause on SQLite). The lock never applies to `count()`, `exists()`, `getStatement()`, sub statements or pagination queries (#217)
 - `QueryBuilder::resetLock()` to remove the lock clause from the next queries; it does not release locks already acquired (#217)
 - `Component\Lock` and `Clause\Lock` (#217)
+- `QueryBuilder::forShare(bool $skipLocked = false)` to lock the selected rows in share mode, with the same scope as `forUpdate()`: `FOR SHARE` on MySQL 8.0+ and PostgreSQL, `LOCK IN SHARE MODE` on MySQL < 8.0 and MariaDB (and without driver information), no clause on SQLite; `SKIP LOCKED` on request when supported. `Component\Lock::FOR_SHARE` mode (#219)
 
 ### Changed
 

@@ -31,6 +31,16 @@ interface DriverCapabilities
     public function hasLockAndSkip(): bool;
 
     /**
+     * Support of the FOR SHARE syntax for shared row locks?
+     *
+     * When false, an engine supporting row locks (see hasLock()) uses the
+     * LOCK IN SHARE MODE syntax instead (MySQL < 8.0, MariaDB).
+     *
+     * @return bool
+     */
+    public function hasForShare(): bool;
+
+    /**
      * Support of window functions?
      *
      * @return bool

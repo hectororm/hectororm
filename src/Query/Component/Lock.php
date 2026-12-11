@@ -21,6 +21,7 @@ use InvalidArgumentException;
 class Lock extends AbstractComponent
 {
     public const FOR_UPDATE = 'FOR UPDATE';
+    public const FOR_SHARE = 'FOR SHARE';
 
     private ?string $mode = null;
     private bool $skipLocked = false;
@@ -48,14 +49,14 @@ class Lock extends AbstractComponent
     /**
      * Set lock.
      *
-     * @param string|null $mode Lock mode (Lock::FOR_UPDATE), null to remove the lock
+     * @param string|null $mode Lock mode (Lock::FOR_UPDATE or Lock::FOR_SHARE), null to remove the lock
      * @param bool $skipLocked Skip rows already locked instead of waiting for them (if supported by driver)
      *
      * @throws InvalidArgumentException If the lock mode is unknown
      */
     public function setLock(?string $mode, bool $skipLocked = false): void
     {
-        if (null !== $mode && self::FOR_UPDATE !== $mode) {
+        if (null !== $mode && false === in_array($mode, [self::FOR_UPDATE, self::FOR_SHARE], true)) {
             throw new InvalidArgumentException(sprintf('Unknown lock mode "%s"', $mode));
         }
 
@@ -66,9 +67,10 @@ class Lock extends AbstractComponent
     /**
      * @inheritDoc
      *
-     * Without driver information, the requested clause is emitted as is. Otherwise, SKIP LOCKED is only emitted
-     * when the driver supports it, falling back to a plain FOR UPDATE; drivers without row locking (e.g. SQLite)
-     * get no clause.
+     * The shared lock is rendered FOR SHARE when the driver supports this syntax (MySQL 8.0+, PostgreSQL), and
+     * LOCK IN SHARE MODE otherwise (MySQL < 8.0, MariaDB). Without driver information, the MySQL/MariaDB syntax
+     * working on every version is used (LOCK IN SHARE MODE), and SKIP LOCKED is emitted as requested. Otherwise,
+     * SKIP LOCKED is only emitted when the driver supports it; drivers without row locking (e.g. SQLite) get no clause.
      */
     public function getStatement(
         BindParamList $bindParams,
@@ -79,15 +81,37 @@ class Lock extends AbstractComponent
         }
 
         if (null === $driverInfo) {
-            return $this->mode . (true === $this->skipLocked ? ' SKIP LOCKED' : '');
+            return $this->getModeClause(false) . (true === $this->skipLocked ? ' SKIP LOCKED' : '');
         }
 
         $capabilities = $driverInfo->getCapabilities();
 
-        return match (true) {
-            true === $this->skipLocked && $capabilities->hasLockAndSkip() => $this->mode . ' SKIP LOCKED',
-            $capabilities->hasLock() => $this->mode,
-            default => null,
-        };
+        if (false === $capabilities->hasLock()) {
+            return null;
+        }
+
+        $clause = $this->getModeClause($capabilities->hasForShare());
+
+        if (true === $this->skipLocked && $capabilities->hasLockAndSkip()) {
+            return $clause . ' SKIP LOCKED';
+        }
+
+        return $clause;
+    }
+
+    /**
+     * Get the clause of the lock mode.
+     *
+     * @param bool $forShare Use the FOR SHARE syntax for shared locks, LOCK IN SHARE MODE otherwise
+     *
+     * @return string
+     */
+    private function getModeClause(bool $forShare): string
+    {
+        if (self::FOR_SHARE === $this->mode && false === $forShare) {
+            return 'LOCK IN SHARE MODE';
+        }
+
+        return $this->mode;
     }
 }
