@@ -39,6 +39,14 @@ class MariaDBCapabilities implements DriverCapabilities
     /**
      * @inheritDoc
      */
+    public function hasForShare(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function hasWindowFunctions(): bool
     {
         return version_compare($this->driverInfo->getVersion(), '10.2.0', '>=');

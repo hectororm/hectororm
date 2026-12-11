@@ -1089,4 +1089,20 @@ class BuilderTest extends AbstractTestCase
 
         return $data;
     }
+
+    public function testForShareLoadsLockedEntities(): void
+    {
+        $capabilities = $this->getOrm()->getConnection()->getDriverInfo()->getCapabilities();
+        $expected = $capabilities->hasForShare() ? ' FOR SHARE' : ' LOCK IN SHARE MODE';
+
+        $films = null;
+        $queries = $this->captureQueries(function () use (&$films): void {
+            $films = Film::query()->forShare()->findAll(1, 2);
+        });
+
+        $this->assertCount(1, $queries);
+        $this->assertStringEndsWith($expected, $queries[0]);
+        $this->assertCount(2, $films);
+        $this->assertContainsOnlyInstancesOf(Film::class, $films);
+    }
 }

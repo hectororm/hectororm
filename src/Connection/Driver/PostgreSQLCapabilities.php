@@ -39,6 +39,14 @@ class PostgreSQLCapabilities implements DriverCapabilities
     /**
      * @inheritDoc
      */
+    public function hasForShare(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function hasWindowFunctions(): bool
     {
         return version_compare($this->driverInfo->getVersion(), '9.1.0', '>=');

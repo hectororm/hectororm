@@ -55,4 +55,29 @@ class LockTest extends TestCase
         $this->assertSame('FOR UPDATE', $clause->lock->getStatement($binds));
         $this->assertEmpty($binds);
     }
+
+    public function testForShare(): void
+    {
+        $clause = new class {
+            use Lock;
+        };
+        $binds = new BindParamList();
+        $clause->resetLock();
+
+        $this->assertSame($clause, $clause->forShare());
+        $this->assertSame('LOCK IN SHARE MODE', $clause->lock->getStatement($binds));
+
+        $clause->forShare(skipLocked: true);
+        $this->assertSame('LOCK IN SHARE MODE SKIP LOCKED', $clause->lock->getStatement($binds));
+
+        // The last lock mode wins.
+        $clause->forUpdate();
+        $this->assertSame('FOR UPDATE', $clause->lock->getStatement($binds));
+        $clause->forShare();
+        $this->assertSame('LOCK IN SHARE MODE', $clause->lock->getStatement($binds));
+
+        $clause->resetLock();
+        $this->assertNull($clause->lock->getStatement($binds));
+        $this->assertEmpty($binds);
+    }
 }
