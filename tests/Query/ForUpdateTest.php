@@ -41,7 +41,9 @@ class ForUpdateTest extends TestCase
 
         $this->holder->execute('DROP TABLE IF EXISTS ' . self::TABLE);
         $this->holder->execute(
-            'CREATE TABLE ' . self::TABLE . ' (id INTEGER NOT NULL PRIMARY KEY, label VARCHAR(50) NOT NULL) ENGINE=InnoDB'
+            'CREATE TABLE ' . self::TABLE . ' (' .
+            'id INTEGER NOT NULL PRIMARY KEY, label VARCHAR(50) NOT NULL' .
+            ') ENGINE=InnoDB'
         );
         $this->holder->execute('INSERT INTO ' . self::TABLE . ' (id, label) VALUES (1, \'one\'), (2, \'two\')');
         $this->connection->execute('SET SESSION innodb_lock_wait_timeout = 1');
