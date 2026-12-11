@@ -61,36 +61,27 @@ class QueryBuilderTest extends TestCase
         $this->assertArrayHasKey('table_id', $result);
     }
 
-    public function testFetchOneWithLock(): void
+    /**
+     * Connection recording fetch statements, with a fake driver.
+     *
+     * @param string $driver
+     * @param string $version
+     *
+     * @return Connection
+     */
+    private function getRecordingConnection(string $driver = 'mysql', string $version = '8.0.0'): Connection
     {
-        $connection = new class('sqlite:' . realpath(__DIR__ . '/test.sqlite')) extends Connection {
-            public ?string $lastStatement = null;
-
-            public function getDriverInfo(): DriverInfo
-            {
-                return new DriverInfo('mysql', '8.0.0');
-            }
-
-            public function fetchOne(string $statement, BindParamList|array $input_parameters = []): ?array
-            {
-                $this->lastStatement = $statement;
-                return null;
-            }
-        };
-        $queryBuilder = new QueryBuilder($connection);
-        $queryBuilder->from('`table`')->columns('*')->fetchOne(true, true);
-
-        $this->assertEquals('SELECT * FROM `table` FOR UPDATE SKIP LOCKED', $connection->lastStatement);
-    }
-
-    public function testFetchWithLockWithoutExplicitSkipLockedIsDeprecated(): void
-    {
-        $connection = new class('sqlite:' . realpath(__DIR__ . '/test.sqlite')) extends Connection {
+        return new class($driver, $version, 'sqlite:' . realpath(__DIR__ . '/test.sqlite')) extends Connection {
             public array $statements = [];
 
+            public function __construct(private string $fakeDriver, private string $fakeVersion, string $dsn)
+            {
+                parent::__construct($dsn);
+            }
+
             public function getDriverInfo(): DriverInfo
             {
-                return new DriverInfo('mysql', '8.0.0');
+                return new DriverInfo($this->fakeDriver, $this->fakeVersion);
             }
 
             public function fetchOne(string $statement, BindParamList|array $input_parameters = []): ?array
@@ -114,9 +105,17 @@ class QueryBuilderTest extends TestCase
                 return [];
             }
         };
-        $queryBuilder = new QueryBuilder($connection);
-        $queryBuilder->from('`table`')->columns('*');
+    }
 
+    /**
+     * Collect user deprecations triggered by a callback.
+     *
+     * @param callable $callback
+     *
+     * @return string[]
+     */
+    private function collectDeprecations(callable $callback): array
+    {
         $deprecations = [];
         set_error_handler(
             function (int $errno, string $errstr) use (&$deprecations): bool {
@@ -127,77 +126,191 @@ class QueryBuilderTest extends TestCase
         );
 
         try {
-            $queryBuilder->fetchOne(lock: false);
-            $queryBuilder->fetchOne(lock: true);
-            iterator_to_array($queryBuilder->fetchAll(lock: true));
-            iterator_to_array($queryBuilder->fetchColumn(lock: true));
+            $callback();
         } finally {
             restore_error_handler();
         }
 
-        // Implicit skipLocked keeps the current behavior (SKIP LOCKED) but is deprecated,
-        // only when locking is requested.
-        $this->assertCount(3, $deprecations);
-        $this->assertStringContainsString('$skipLocked', $deprecations[0]);
+        return $deprecations;
+    }
+
+    /**
+     * @dataProvider forUpdateProvider
+     */
+    public function testForUpdate(string $driver, string $version, bool $skipLocked, string $expectedSuffix): void
+    {
+        $connection = $this->getRecordingConnection($driver, $version);
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->columns('*');
+
+        $this->assertSame($queryBuilder, $queryBuilder->forUpdate($skipLocked));
+
+        $deprecations = $this->collectDeprecations(function () use ($queryBuilder): void {
+            $queryBuilder->fetchOne();
+            iterator_to_array($queryBuilder->fetchAll());
+            iterator_to_array($queryBuilder->fetchColumn());
+        });
+
+        $this->assertSame([], $deprecations);
+        $this->assertSame(
+            array_fill(0, 3, 'SELECT * FROM `table`' . $expectedSuffix),
+            $connection->statements,
+        );
+    }
+
+    public function forUpdateProvider(): array
+    {
+        return [
+            'mysql 8.0' => ['mysql', '8.0.30', false, ' FOR UPDATE'],
+            'mysql 8.0 skip locked' => ['mysql', '8.0.30', true, ' FOR UPDATE SKIP LOCKED'],
+            'mysql 5.7 skip locked' => ['mysql', '5.7.40', true, ' FOR UPDATE'],
+            'mariadb 10.6 skip locked' => ['mariadb', '10.6.0', true, ' FOR UPDATE SKIP LOCKED'],
+            'pgsql' => ['pgsql', '16.0', false, ' FOR UPDATE'],
+            'sqlite' => ['sqlite', '3.45.0', false, ''],
+            'sqlite skip locked' => ['sqlite', '3.45.0', true, ''],
+        ];
+    }
+
+    public function testForUpdateIsNotAppliedToCountExistsAndStatement(): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->forUpdate();
+
+        $queryBuilder->count();
+        $queryBuilder->exists();
+
+        $this->assertCount(2, $connection->statements);
+        foreach ($connection->statements as $statement) {
+            $this->assertStringNotContainsString('FOR UPDATE', $statement);
+        }
+        $this->assertSame(
+            'SELECT * FROM `table`',
+            $queryBuilder->getStatement(new BindParamList(), $connection->getDriverInfo())
+        );
+    }
+
+    public function testResetLock(): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`');
+
+        $queryBuilder->forUpdate()->resetLock()->fetchOne();
+        $queryBuilder->forUpdate()->reset()->from('`table`')->fetchOne();
+
+        $this->assertSame(['SELECT * FROM `table`', 'SELECT * FROM `table`'], $connection->statements);
+    }
+
+    public function testForUpdateOnClone(): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`');
+
+        $locked = (clone $queryBuilder)->forUpdate();
+        $queryBuilder->fetchOne();
+        $locked->fetchOne();
+
+        $unlocked = (clone $locked)->resetLock();
+        $unlocked->fetchOne();
+        $locked->fetchOne();
+
         $this->assertSame(
             [
+                'SELECT * FROM `table`',
+                'SELECT * FROM `table` FOR UPDATE',
+                'SELECT * FROM `table`',
+                'SELECT * FROM `table` FOR UPDATE',
+            ],
+            $connection->statements,
+        );
+        $this->assertSame($locked, $locked->lock->builder);
+    }
+
+    public function testDeprecatedLockParameter(): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->columns('*');
+
+        $deprecations = $this->collectDeprecations(function () use ($queryBuilder): void {
+            $queryBuilder->fetchOne(lock: false);
+            $queryBuilder->fetchOne(lock: false, skipLocked: false);
+            $queryBuilder->fetchOne(lock: true);
+            iterator_to_array($queryBuilder->fetchAll(lock: true));
+            iterator_to_array($queryBuilder->fetchColumn(lock: true));
+            $queryBuilder->fetchOne(lock: true, skipLocked: false);
+            iterator_to_array($queryBuilder->fetchAll(lock: true, skipLocked: false));
+            iterator_to_array($queryBuilder->fetchColumn(0, true, false));
+        });
+
+        // One deprecation per locking call; an omitted skipLocked keeps the 1.6 behavior (SKIP LOCKED).
+        $this->assertCount(6, $deprecations);
+        $this->assertStringContainsString('forUpdate()', $deprecations[0]);
+        $this->assertSame(
+            [
+                'SELECT * FROM `table`',
                 'SELECT * FROM `table`',
                 'SELECT * FROM `table` FOR UPDATE SKIP LOCKED',
                 'SELECT * FROM `table` FOR UPDATE SKIP LOCKED',
                 'SELECT * FROM `table` FOR UPDATE SKIP LOCKED',
+                'SELECT * FROM `table` FOR UPDATE',
+                'SELECT * FROM `table` FOR UPDATE',
+                'SELECT * FROM `table` FOR UPDATE',
             ],
             $connection->statements,
         );
     }
 
-    public function testFetchWithLockWithoutSkipLocked(): void
+    public function testDeprecatedLockParameterTakesPrecedence(): void
     {
-        $connection = new class('sqlite:' . realpath(__DIR__ . '/test.sqlite')) extends Connection {
-            public array $statements = [];
-
-            public function getDriverInfo(): DriverInfo
-            {
-                return new DriverInfo('mysql', '8.0.0');
-            }
-
-            public function fetchOne(string $statement, BindParamList|array $input_parameters = []): ?array
-            {
-                $this->statements[] = $statement;
-                return null;
-            }
-
-            public function fetchAll(string $statement, BindParamList|array $input_parameters = []): array
-            {
-                $this->statements[] = $statement;
-                return [];
-            }
-
-            public function fetchColumn(
-                string $statement,
-                BindParamList|array $input_parameters = [],
-                int $column = 0
-            ): array {
-                $this->statements[] = $statement;
-                return [];
-            }
-        };
+        $connection = $this->getRecordingConnection();
         $queryBuilder = new QueryBuilder($connection);
-        $queryBuilder->from('`table`')->columns('*');
+        $queryBuilder->from('`table`')->forUpdate(skipLocked: true);
 
-        $queryBuilder->fetchOne(lock: true, skipLocked: false);
-        iterator_to_array($queryBuilder->fetchAll(lock: true, skipLocked: false));
-        iterator_to_array($queryBuilder->fetchColumn(lock: true, skipLocked: false));
-        $queryBuilder->fetchOne(lock: false, skipLocked: false);
+        $deprecations = $this->collectDeprecations(function () use ($queryBuilder): void {
+            $queryBuilder->fetchOne(lock: true, skipLocked: false);
+            // lock: false cannot be told apart from the default value: the builder lock applies.
+            $queryBuilder->fetchOne(lock: false, skipLocked: false);
+        });
 
+        $this->assertCount(1, $deprecations);
         $this->assertSame(
-            [
-                'SELECT * FROM `table` FOR UPDATE',
-                'SELECT * FROM `table` FOR UPDATE',
-                'SELECT * FROM `table` FOR UPDATE',
-                'SELECT * FROM `table`',
-            ],
+            ['SELECT * FROM `table` FOR UPDATE', 'SELECT * FROM `table` FOR UPDATE SKIP LOCKED'],
             $connection->statements,
         );
+    }
+
+    /**
+     * @dataProvider paginationRequestProvider
+     */
+    public function testPaginateDoesNotLock(PaginationRequestInterface $request): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->orderBy('table_id')->forUpdate();
+
+        $queryBuilder->paginate($request, withTotal: true)->getTotal();
+        $queryBuilder->chunkPaginate($request, fn() => null, withTotal: true);
+
+        $this->assertNotEmpty($connection->statements);
+        foreach ($connection->statements as $statement) {
+            $this->assertStringNotContainsString('FOR UPDATE', $statement);
+        }
+
+        // The builder keeps its lock.
+        $queryBuilder->fetchOne();
+        $this->assertStringEndsWith(' FOR UPDATE', end($connection->statements));
+    }
+
+    public function paginationRequestProvider(): array
+    {
+        return [
+            'offset' => [new OffsetPaginationRequest(page: 1, perPage: 2)],
+            'cursor' => [new CursorPaginationRequest(perPage: 2)],
+            'range' => [new RangePaginationRequest(start: 0, end: 1)],
+        ];
     }
 
     public function testFetchAll(): void
@@ -464,43 +577,16 @@ class QueryBuilderTest extends TestCase
         );
     }
 
-    /**
-     * @dataProvider lockForUpdateProvider
-     */
-    public function testAddLockForUpdateIsDriverAware(
-        string $driver,
-        string $version,
-        bool $skipLocked,
-        string $expectedSuffix,
-    ): void {
-        $connection = $this->createMock(Connection::class);
-        $connection->method('getDriverInfo')->willReturn(new DriverInfo($driver, $version));
-
-        $queryBuilder = new FakeQueryBuilder($connection);
-
-        $this->assertSame(
-            'SELECT * FROM foo' . $expectedSuffix,
-            $queryBuilder->addLockForUpdate('SELECT * FROM foo', $skipLocked),
-        );
-    }
-
-    public function lockForUpdateProvider(): array
+    public function testAddLockForUpdateIsDeprecated(): void
     {
-        return [
-            // MySQL >= 8.0 supports SKIP LOCKED.
-            'mysql 8.0' => ['mysql', '8.0.30', true, ' FOR UPDATE SKIP LOCKED'],
-            // MySQL < 8.0 locks rows but has no SKIP LOCKED: must still emit a plain FOR UPDATE
-            // (it previously emitted nothing, silently dropping the lock).
-            'mysql 5.7' => ['mysql', '5.7.40', true, ' FOR UPDATE'],
-            // SQLite has no row-level locking clause: no suffix.
-            'sqlite' => ['sqlite', '3.45.0', true, ''],
-            // Without skipLocked, a blocking FOR UPDATE is emitted even if SKIP LOCKED is supported.
-            'mysql 8.0 without skip locked' => ['mysql', '8.0.30', false, ' FOR UPDATE'],
-            'mysql 5.7 without skip locked' => ['mysql', '5.7.40', false, ' FOR UPDATE'],
-            'mariadb 10.6 without skip locked' => ['mariadb', '10.6.0', false, ' FOR UPDATE'],
-            'pgsql without skip locked' => ['pgsql', '16.0', false, ' FOR UPDATE'],
-            'sqlite without skip locked' => ['sqlite', '3.45.0', false, ''],
-        ];
+        $queryBuilder = new FakeQueryBuilder($this->getRecordingConnection('mysql', '5.7.40'));
+
+        $deprecations = $this->collectDeprecations(function () use ($queryBuilder, &$statement): void {
+            $statement = $queryBuilder->addLockForUpdate('SELECT * FROM foo', true);
+        });
+
+        $this->assertCount(1, $deprecations);
+        $this->assertSame('SELECT * FROM foo FOR UPDATE', $statement);
     }
 
     public function testInsert(): void

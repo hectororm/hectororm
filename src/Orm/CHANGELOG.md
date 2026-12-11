@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Entity queries honor `forUpdate()`: `Builder::get()`, `find()`, `findAll()`, `all()`, `yield()` and `chunk()` load locked entities in a single query (e.g. `User::query()->forUpdate()->find(1)`); relations loaded with `with()` and pagination queries are not locked (#217)
+
 ## [1.6.0] - 2026-10-18
 
 ### Added

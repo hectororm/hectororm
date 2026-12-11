@@ -952,4 +952,141 @@ class BuilderTest extends AbstractTestCase
         $this->assertSame($normalIds, $optimizedIds);
         $this->assertCount(count($normal), $optimized);
     }
+
+    /**
+     * Run a callback and return the statements of the queries it executed.
+     *
+     * @param callable $callback
+     *
+     * @return string[]
+     */
+    private function captureQueries(callable $callback): array
+    {
+        $logger = $this->getOrm()->getConnection()->getLogger();
+        $nbQueriesBefore = count($logger);
+
+        $callback();
+
+        return array_values(
+            array_map(
+                fn(LogEntry $l): string => $l->getStatement(),
+                array_filter(
+                    array_slice($logger->getLogs(), $nbQueriesBefore),
+                    fn(LogEntry $l): bool => $l->getType() === LogEntry::TYPE_QUERY,
+                ),
+            )
+        );
+    }
+
+    /**
+     * @dataProvider forUpdateProvider
+     */
+    public function testForUpdateLoadsLockedEntities(callable $fetch, int $expectedEntities): void
+    {
+        $entities = [];
+        $queries = $this->captureQueries(function () use ($fetch, &$entities): void {
+            $entities = $fetch(Film::query()->orderBy('film_id')->forUpdate());
+        });
+
+        $this->assertNotEmpty($queries);
+        foreach ($queries as $query) {
+            $this->assertStringEndsWith(' FOR UPDATE', $query);
+        }
+        $this->assertCount($expectedEntities, $entities);
+        $this->assertContainsOnlyInstancesOf(Film::class, $entities);
+    }
+
+    public function forUpdateProvider(): array
+    {
+        return [
+            'get' => [fn(Builder $builder): array => [$builder->get()], 1],
+            'getOrFail' => [fn(Builder $builder): array => [$builder->getOrFail(1)], 1],
+            'find' => [fn(Builder $builder): array => [$builder->find(1)], 1],
+            'find many' => [fn(Builder $builder): array => $builder->find(1, 2)->getArrayCopy(), 2],
+            'findAll' => [fn(Builder $builder): array => $builder->findAll(1, 2, 3)->getArrayCopy(), 3],
+            'all' => [fn(Builder $builder): array => $builder->limit(4)->all()->getArrayCopy(), 4],
+            'yield' => [fn(Builder $builder): array => iterator_to_array($builder->limit(2)->yield(), false), 2],
+            'chunk lazy' => [
+                function (Builder $builder): array {
+                    $entities = [];
+                    $builder->limit(5)->chunk(2, function (Collection $chunk) use (&$entities): void {
+                        array_push($entities, ...$chunk->getArrayCopy());
+                    });
+
+                    return $entities;
+                },
+                5,
+            ],
+            'chunk not lazy' => [
+                function (Builder $builder): array {
+                    $entities = [];
+                    $builder->limit(5)->chunk(2, function (Collection $chunk) use (&$entities): void {
+                        array_push($entities, ...$chunk->getArrayCopy());
+                    }, lazy: false);
+
+                    return $entities;
+                },
+                5,
+            ],
+        ];
+    }
+
+    public function testForUpdateDoesNotLockRelations(): void
+    {
+        $staffs = null;
+        $queries = $this->captureQueries(function () use (&$staffs): void {
+            $staffs = Staff::query()->with(['address'])->forUpdate()->all();
+        });
+
+        $this->assertCount(2, $staffs);
+        $this->assertCount(2, $queries);
+        $this->assertStringEndsWith(' FOR UPDATE', $queries[0]);
+        $this->assertStringNotContainsString('FOR UPDATE', $queries[1]);
+    }
+
+    /**
+     * @dataProvider paginateForUpdateProvider
+     */
+    public function testPaginateDoesNotLock(PaginationRequestInterface $request, bool $optimized): void
+    {
+        $builder = Film::query()->orderBy('film_id')->forUpdate();
+
+        $queries = $this->captureQueries(function () use ($builder, $request, $optimized): void {
+            $pagination = $builder->paginate($request, withTotal: true, optimized: $optimized);
+            $this->assertCount(2, $pagination);
+            $this->assertGreaterThan(2, $pagination->getTotal());
+            $builder->chunkPaginate(
+                $request,
+                fn(): bool => false,
+                withTotal: false,
+                optimized: $optimized
+            );
+        });
+
+        $this->assertNotEmpty($queries);
+        foreach ($queries as $query) {
+            $this->assertStringNotContainsString('FOR UPDATE', $query);
+        }
+
+        // The builder keeps its lock.
+        $queries = $this->captureQueries(fn(): ?Entity => $builder->get());
+        $this->assertStringEndsWith(' FOR UPDATE', $queries[0]);
+    }
+
+    public function paginateForUpdateProvider(): array
+    {
+        $requests = [
+            'offset' => new OffsetPaginationRequest(page: 1, perPage: 2),
+            'cursor' => new CursorPaginationRequest(perPage: 2),
+            'range' => new RangePaginationRequest(start: 0, end: 1),
+        ];
+        $data = [];
+
+        foreach ($requests as $name => $request) {
+            $data[$name] = [$request, false];
+            $data[$name . ' optimized'] = [$request, true];
+        }
+
+        return $data;
+    }
 }
