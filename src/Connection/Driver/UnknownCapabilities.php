@@ -51,6 +51,14 @@ class UnknownCapabilities implements DriverCapabilities
     /**
      * @inheritDoc
      */
+    public function hasForShare(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function hasWindowFunctions(): bool
     {
         return false;
