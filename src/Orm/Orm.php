@@ -25,6 +25,7 @@ use Hector\Orm\Event\EntityAfterSaveEvent;
 use Hector\Orm\Event\EntityBeforeDeleteEvent;
 use Hector\Orm\Event\EntityBeforeSaveEvent;
 use Hector\Orm\Event\NullEventDispatcher;
+use Hector\Orm\Exception\OptimisticLockException;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Mapper\Mapper;
 use Hector\Orm\Query\Builder;
@@ -315,7 +316,7 @@ class Orm
         $this->storage->attach($entity, $status);
 
         if ($persist) {
-            $this->persistEntity($entity);
+            $this->persistImmediately($entity);
         }
     }
 
@@ -349,7 +350,29 @@ class Orm
         $this->storage->attach($entity, EntityStorage::STATUS_TO_DELETE);
 
         if ($persist) {
+            $this->persistImmediately($entity);
+        }
+    }
+
+    private function persistImmediately(Entity $entity): void
+    {
+        try {
             $this->persistEntity($entity);
+        } catch (OptimisticLockException $exception) {
+            // A failed immediate write must not look queued on retry. Lifecycle rollback restores its own state.
+            if (
+                $entity === $exception->getEntity()
+                && false === $this->lifecycle()->isActive()
+                && in_array(
+                    $this->getStatus($entity),
+                    [EntityStorage::STATUS_TO_UPDATE, EntityStorage::STATUS_TO_DELETE],
+                    true,
+                )
+            ) {
+                $this->storage->attach($entity, EntityStorage::STATUS_NONE);
+            }
+
+            throw $exception;
         }
     }
 
