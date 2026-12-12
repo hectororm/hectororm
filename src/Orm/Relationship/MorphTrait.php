@@ -38,7 +38,15 @@ trait MorphTrait
      */
     protected function newBuilder(): Builder
     {
-        return parent::newBuilder()->whereEquals($this->discriminator);
+        $builder = parent::newBuilder();
+        $filters = $builder->where;
+
+        // Group filters so an OR cannot bypass the discriminator or the parent key.
+        if (0 !== count($filters)) {
+            $builder->resetWhere()->where($filters);
+        }
+
+        return $builder->whereEquals($this->discriminator);
     }
 
     /**
