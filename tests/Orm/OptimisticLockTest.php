@@ -28,6 +28,7 @@ use Hector\Orm\Storage\EntityStorage;
 use Hector\Query\Statement\Increment;
 use Hector\Schema\Generator\Sqlite;
 use Hector\Schema\SchemaContainer;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -586,6 +587,29 @@ class OptimisticLockTest extends TestCase
     //////////////////////////////////
     /// TRANSACTIONS AND LIFECYCLE ///
     //////////////////////////////////
+
+    public function testConnectionTransactionRefreshesFromWriterDespiteReplicaLag(): void
+    {
+        $writer = $this->connection->getPdo();
+        $reader = new PDO('sqlite::memory:');
+        $reader->exec('CREATE TABLE versioned_article (id INTEGER PRIMARY KEY, title TEXT, version INTEGER)');
+        $reader->exec("INSERT INTO versioned_article VALUES (1, 'first', 1)");
+
+        $this->connection = Connection::fromPdo($writer, $reader);
+        Orm::$instance = null;
+        $this->orm = new Orm($this->connection, $this->orm->getSchemaContainer());
+
+        $article = VersionedArticle::find(1);
+        $article->title = 'changed';
+        $this->connection->transaction(fn() => $article->save());
+
+        $this->assertSame(1, (int)$this->row('versioned_article', 1)['version']);
+        $this->assertSame(2, (int)$writer->query('SELECT version FROM versioned_article WHERE id = 1')->fetchColumn());
+        $this->assertSame('changed', $article->title);
+        $this->assertSame(2, $article->version);
+        $this->assertSame(2, (int)$this->original($article)['version']);
+        $this->assertFalse($article->isAltered());
+    }
 
     public function testLifecycleRollbackRestoresVersionsAndAllowsRetry(): void
     {
