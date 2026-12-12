@@ -178,13 +178,27 @@ class MorphToManyTest extends TestCase
         $this->assertSame(20, $this->weight(2, 'article', 1));
     }
 
-    public function testAdditionalPivotDataCannotChangeTheDiscriminatorOfAnExistingLink(): void
+    public static function pivotOverrideProvider(): array
+    {
+        return [
+            'discriminator' => [['taggable_type' => 'video']],
+            'case variant' => [['TAGGABLE_TYPE' => 'video']],
+            'assignment tuple' => [[['taggable_type', 'video']]],
+            'foreign keys' => [['tag_id' => 4, 'taggable_id' => 1]],
+            'unknown column' => [['other_type' => 'video']],
+        ];
+    }
+
+    /**
+     * @dataProvider pivotOverrideProvider
+     */
+    public function testAdditionalPivotDataCannotChangeTheKeysOfAnExistingLink(array $override): void
     {
         // No pivot row links tag 2 to video 2: a changed discriminator would hand the link over to it.
         $article = MArticle::find(2);
         $tag = $article->tags[0];
         $this->assertSame(2, (int)$tag->id);
-        $tag->getPivot()->setData(['taggable_type' => 'video', 'weight' => 77]);
+        $tag->getPivot()->setData($override + ['weight' => 77]);
         $article->save();
 
         $this->assertSame(
@@ -196,7 +210,10 @@ class MorphToManyTest extends TestCase
         $this->assertSame([], $this->ids(MVideo::find(2)->tags));
     }
 
-    public function testAdditionalPivotDataCannotChangeTheDiscriminatorOfANewLink(): void
+    /**
+     * @dataProvider pivotOverrideProvider
+     */
+    public function testAdditionalPivotDataCannotChangeTheKeysOfANewLink(array $override): void
     {
         // The tag comes from a video, carrying the pivot data of that link.
         $tag = null;
@@ -205,7 +222,7 @@ class MorphToManyTest extends TestCase
                 $tag = $candidate;
             }
         }
-        $tag->getPivot()->setData(['taggable_type' => 'video', 'weight' => 5]);
+        $tag->getPivot()->setData($override + ['weight' => 5]);
 
         $article = MArticle::find(2);
         $article->tags[] = $tag;

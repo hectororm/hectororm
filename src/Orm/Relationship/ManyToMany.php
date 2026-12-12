@@ -400,14 +400,20 @@ class ManyToMany extends Relationship
         // Check if it has new relation
         /** @var Entity $foreignEntity */
         foreach ($foreign as $foreignEntity) {
-            // Pivot keys (foreign keys) and additional data are stored separately:
-            // getPivotData() resolves the FK columns, getPivot()->getData() the extras.
-            // Pivot keys (foreign keys) and additional data are stored separately:
-            // getPivotData() resolves the FK columns, getPivot()->getData() the extras.
             $pivotKeys = $this->getPivotData($entity, $foreignEntity);
-            // The discriminator identifies the rows of this relationship: additional data never overrides it,
-            // whether set by mistake or inherited from a link loaded through a relationship of another type.
-            $pivotExtra = array_diff_key($foreignEntity->getPivot()?->getData() ?? [], $this->pivotDiscriminator);
+            $pivotExtra = $foreignEntity->getPivot()?->getData() ?? [];
+
+            if ([] !== $this->pivotDiscriminator && [] !== $pivotExtra) {
+                // Only exact, non-key column names are safe: integer keys are query builder assignments.
+                $extraColumns ??= array_diff_key(
+                    array_flip($this->resolvePivotTable($this->pivotTable)->getColumnsName()),
+                    $pivotKeys,
+                );
+                $pivotExtra = array_intersect_key(
+                    array_filter($pivotExtra, 'is_string', ARRAY_FILTER_USE_KEY),
+                    $extraColumns,
+                );
+            }
 
             $queryBuilder = $this->newQueryBuilder();
             $queryBuilder->whereEquals($pivotKeys);
