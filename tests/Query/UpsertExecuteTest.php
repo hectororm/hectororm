@@ -16,6 +16,7 @@ namespace Hector\Query\Tests;
 
 use Hector\Connection\Connection;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Raw;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -310,6 +311,19 @@ class UpsertExecuteTest extends TestCase
             ],
             $this->rows($connection)
         );
+    }
+
+    public function testExplicitBindingInRawValue(): void
+    {
+        $connection = new Connection('sqlite::memory:');
+        $connection->execute('CREATE TABLE ' . self::TABLE . ' (id INTEGER PRIMARY KEY, label TEXT)');
+
+        $this->builder($connection)
+            ->bind('label', 'hello')
+            ->upsert(['id' => 1, 'label' => new Raw(':label')], ['id']);
+
+        $row = $connection->fetchOne('SELECT label FROM ' . self::TABLE . ' WHERE id = 1');
+        $this->assertSame(['label' => 'hello'], $row);
     }
 
     /**

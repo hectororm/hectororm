@@ -50,8 +50,11 @@ class Upsert implements CompoundStatementInterface
 
     public function __construct(?BindParamList $binds = null)
     {
-        $this->binds = $binds ?? new BindParamList();
         $this->reset();
+
+        if (null !== $binds) {
+            $this->binds = $binds;
+        }
     }
 
     /**
