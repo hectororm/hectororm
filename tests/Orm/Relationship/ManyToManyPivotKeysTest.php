@@ -44,11 +44,13 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->connection->execute('CREATE TABLE pivot_role (id INTEGER PRIMARY KEY, name TEXT)');
         $this->connection->execute(
             'CREATE TABLE pivot_user_role (user_id INTEGER REFERENCES pivot_user(id), '
-            . 'role_id INTEGER REFERENCES pivot_role(id), note TEXT, PRIMARY KEY (user_id, role_id))',
+            . 'role_id INTEGER REFERENCES pivot_role(id), note TEXT, "1" INTEGER, PRIMARY KEY (user_id, role_id))',
         );
         $this->connection->execute("INSERT INTO pivot_user VALUES (1, 'u1'), (2, 'u2')");
         $this->connection->execute("INSERT INTO pivot_role VALUES (1, 'r1'), (2, 'r2'), (3, 'r3')");
-        $this->connection->execute("INSERT INTO pivot_user_role VALUES (1, 1, 'old'), (2, 3, 'other')");
+        $this->connection->execute(
+            "INSERT INTO pivot_user_role (user_id, role_id, note) VALUES (1, 1, 'old'), (2, 3, 'other')",
+        );
 
         new Orm($this->connection, (new Sqlite($this->connection))->generateSchemas('main'));
     }
@@ -66,6 +68,8 @@ class ManyToManyPivotKeysTest extends TestCase
         yield 'source key with extra' => [['user_id' => 2, 'note' => 'new'], true];
         yield 'target key with extra' => [['role_id' => 2, 'note' => 'new'], true];
         yield 'both keys with extra' => [['user_id' => 2, 'role_id' => 2, 'note' => 'new'], true];
+        yield 'uppercase key with extra' => [['USER_ID' => 2, 'note' => 'new'], true];
+        yield 'numeric tuple matching a column name' => [[1 => ['user_id', 2], 'note' => 'new'], true];
         yield 'keys only' => [['user_id' => 2, 'role_id' => 2], false];
     }
 
@@ -110,9 +114,16 @@ class ManyToManyPivotKeysTest extends TestCase
 
     private function rows(): array
     {
-        return $this->connection->fetchAll(
+        $rows = $this->connection->fetchAll(
             'SELECT user_id, role_id, note FROM pivot_user_role ORDER BY user_id, role_id',
         );
+
+        foreach ($rows as $index => $row) {
+            $rows[$index]['user_id'] = (int)$row['user_id'];
+            $rows[$index]['role_id'] = (int)$row['role_id'];
+        }
+
+        return $rows;
     }
 }
 
