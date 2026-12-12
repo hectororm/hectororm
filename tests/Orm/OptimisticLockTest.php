@@ -254,6 +254,8 @@ class OptimisticLockTest extends TestCase
 
         $second->title = 'second writer';
         $this->assertConflict(fn() => $second->save(), $second, 1);
+        $this->assertConflict(fn() => $second->save(), $second, 1);
+        $this->assertSame(EntityStorage::STATUS_NONE, $this->orm->getStatus($second));
 
         $this->assertSame('first writer', $this->row('versioned_article', 1)['title']);
         $this->assertSame(2, (int)$this->row('versioned_article', 1)['version']);
@@ -357,7 +359,7 @@ class OptimisticLockTest extends TestCase
         $this->assertConflict(fn() => $comment->save(), $comment, 1);
         $this->assertSame(1, $comment->version);
         $this->assertSame(1, (int)$this->original($comment)['version']);
-        $this->assertSame(EntityStorage::STATUS_TO_UPDATE, $this->orm->getStatus($comment));
+        $this->assertSame(EntityStorage::STATUS_NONE, $this->orm->getStatus($comment));
     }
 
     public function testNoOpSaveWithExpectedVersionDetectsConcurrentDeletion(): void
@@ -368,7 +370,7 @@ class OptimisticLockTest extends TestCase
 
         $this->assertConflict(fn() => $comment->save(), $comment, 1);
         // The expected version is kept until a successful write
-        $this->assertConflict(fn(): int => $this->orm->getMapper($comment)->updateEntity($comment), $comment, 1);
+        $this->assertConflict(fn() => $comment->save(), $comment, 1);
     }
 
     public function testUnversionedEntityIsUnchanged(): void
@@ -402,6 +404,8 @@ class OptimisticLockTest extends TestCase
         $first->save();
 
         $this->assertConflict(fn() => $second->delete(), $second, 1);
+        $this->assertConflict(fn() => $second->delete(), $second, 1);
+        $this->assertSame(EntityStorage::STATUS_NONE, $this->orm->getStatus($second));
         $this->assertNotNull($this->row('versioned_article', 1));
 
         $first->delete();
@@ -512,16 +516,16 @@ class OptimisticLockTest extends TestCase
         $comment->expectVersion(1);
         $this->bump('versioned_comment', 10);
         $comment->body = 'mine';
-        $this->assertConflict(fn(): int => $this->orm->getMapper($comment)->updateEntity($comment), $comment, 1);
+        $this->assertConflict(fn() => $comment->save(), $comment, 1);
 
         // Reloading alone keeps the stale client version
         $comment->refresh();
         $comment->body = 'merged';
-        $this->assertConflict(fn(): int => $this->orm->getMapper($comment)->updateEntity($comment), $comment, 1);
+        $this->assertConflict(fn() => $comment->save(), $comment, 1);
 
         // The reviewed version is adopted explicitly
         $comment->expectVersion($comment->version);
-        $this->orm->getMapper($comment)->updateEntity($comment);
+        $comment->save();
 
         $this->assertSame('merged', $this->row('versioned_comment', 10)['body']);
         $this->assertSame(3, $comment->version);
@@ -656,6 +660,7 @@ class OptimisticLockTest extends TestCase
         $this->orm->save($comment);
 
         $this->assertConflict(fn() => $this->orm->persist(), $comment, 1);
+        $this->assertSame(EntityStorage::STATUS_TO_UPDATE, $this->orm->getStatus($comment));
     }
 
     public function testBulkBuilderUpdateIsNotVersionChecked(): void
