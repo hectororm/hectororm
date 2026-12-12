@@ -223,7 +223,7 @@ class Related implements Countable, LifecycleSnapshotInterface
     }
 
     /**
-     * Drop the cached values of polymorphic references about to be superseded by an assignment on shared columns.
+     * Drop cached polymorphic references superseded by an assignment on shared columns.
      *
      * @throws OrmException
      */
@@ -461,7 +461,13 @@ class Related implements Countable, LifecycleSnapshotInterface
     public function linkForeign(): void
     {
         foreach ($this->related as $relationshipName => $value) {
-            $this->getRelationships()->get($relationshipName)->linkForeign($this->entity, $value);
+            $relationship = $this->getRelationships()->get($relationshipName);
+            $relationship->linkForeign($this->entity, $value);
+
+            // Siblings read between assignment and save still reflect the previous columns.
+            if ($relationship instanceof MorphTo && isset($this->assignments[$relationshipName])) {
+                $this->invalidateSiblings($relationshipName, $relationship);
+            }
         }
     }
 

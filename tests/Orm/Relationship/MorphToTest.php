@@ -500,6 +500,7 @@ class MorphToTest extends TestCase
         $this->assertFalse($comment->getRelated()->isset('commentable'));
         $this->assertTrue($comment->getRelated()->isset('reviewer'), 'other columns: not a sibling');
 
+        $this->assertTarget(ToArticle::class, 1, $comment->commentable);
         $comment->save();
 
         $this->assertSame(['commentable_type' => 'video', 'commentable_id' => 2], $this->link(1));
