@@ -114,6 +114,14 @@ class MorphRelationshipTest extends TestCase
         $this->assertSame([1, 2], $this->ids(MorphArticle::find(1)->comments));
     }
 
+    public function testOrWhereCannotBypassTheDiscriminator(): void
+    {
+        $relationship = $this->orm->getMapper(MorphArticle::class)->getRelationships()->get('comments');
+        $relationship->where('body', 'v1-first')->orWhere('body', 'a1-first');
+
+        $this->assertSame([1], $this->ids(MorphArticle::find(1)->comments));
+    }
+
     public function testAddedChildReceivesKeyAndDiscriminator(): void
     {
         $article = MorphArticle::find(2);
