@@ -9,7 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Opt-in optimistic locking with an integer version column declared with the `Version` attribute: updates increment the version atomically. Stale saves and deletions throw an `OptimisticLockException` even on repeated attempts (#191)
+- `Entity::expectVersion()` to validate a version submitted by a previous request; the next write stays conditioned on it, even after a refresh (#191)
+- `MorphMany` and `MorphOne` attributes, and `Relationships::morphMany()` / `morphOne()`, to declare the parent side of a polymorphic relationship with an explicit `discriminator` mapping columns to string or integer values (e.g. `['commentable_type' => 'article']`): it filters reads and joins even with `orWhere()` relationship filters, and is written on children together with the parent key (#196)
+- `Relationship::getDiscriminator()` to expose the fixed target column values of a polymorphic relationship (#196)
+- `MorphTo` attribute and `Relationships::morphTo()` to declare the child side of a polymorphic relationship: repeated under the same `name`, it resolves to the target named by the row's discriminator; under its own `name`, it resolves to that target or `null`. Saving an assignment writes the key and discriminator and invalidates cached relationships sharing those columns (#197)
+- Conditions through a `MorphTo` relationship with a single target (e.g. `where('article.title', ...)`) join on the discriminator; a relationship with several targets cannot be joined (#197)
+- `MorphToMany` attribute and `Relationships::morphToMany()` to declare a many-to-many relationship through a pivot table shared with other entities: an explicit `discriminator` mapping pivot columns to string or integer values (e.g. `['taggable_type' => 'article']`) filters reads and joins and is part of every pivot write. Additional pivot data must use exact schema column names and cannot override the foreign keys or discriminator (#200)
+- `ManyToMany::getPivotDiscriminator()` to expose the fixed pivot column values of a polymorphic many-to-many relationship (#200)
+- `datetime_format` and `timezone` option keys on `OrmFactory::connection()` (and so `OrmFactory::orm()`), forwarded to the connection to convert the date/time values bound to statements. `timezone` accepts a timezone name or a `DateTimeZone`; an invalid name throws an `OrmException` (#203)
+- The date/time columns of an entity are read and written in the storage timezone of its connection, like the values bound to statements: `ReflectionEntity::getType()` gives it to the types implementing `StorageTimezoneAwareInterface`, whether they come from the `TypeSet` or from a `#[Type]` attribute. The timezone of a `DateTimeType` is then the timezone of the returned objects (`null`: the PHP default timezone). Each entity follows its own connection; `DATE` columns are not converted, and the entities of a connection without timezone are unchanged (#206)
 - Entity queries honor `forUpdate()`: `Builder::get()`, `find()`, `findAll()`, `all()`, `yield()` and `chunk()` load locked entities in a single query (e.g. `User::query()->forUpdate()->find(1)`); relations loaded with `with()` and pagination queries are not locked (#217)
+
+### Changed
+
+- `Collection::load()` loads entities of different classes through their own mapper, so nested relations can be loaded on the mixed result of a `MorphTo` relationship; a relation missing on some of the classes is skipped for them (#197)
+
+### Fixed
+
+- Restrict additional pivot data to non-key column names to protect many-to-many keys on insert and update (#204)
 
 ## [1.6.0] - 2026-10-18
 

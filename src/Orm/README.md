@@ -31,3 +31,13 @@ $ composer require hectororm/orm
 
 For usage and examples, visit
 the [official documentation on **gethectororm.com**](https://gethectororm.com/).
+
+### Optimistic locking with a read replica
+
+If you use a separate reader, run `save()` inside a transaction on the entity's Hector `Connection`.
+The automatic refresh then reads from the writer. Otherwise, a lagging replica can replace the saved
+values and version in memory with stale data or hide a conflict on a save without changes.
+
+```php
+$connection->transaction(fn() => $article->save());
+```

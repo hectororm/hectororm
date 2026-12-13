@@ -19,6 +19,22 @@ class UnknownCapabilities implements DriverCapabilities
     /**
      * @inheritDoc
      */
+    public function hasGeneratedColumns(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function hasVirtualGeneratedColumns(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function hasLock(): bool
     {
         return false;
@@ -84,6 +100,22 @@ class UnknownCapabilities implements DriverCapabilities
      * @inheritDoc
      */
     public function hasDropCheck(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function hasUpsert(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function hasInsertRowAlias(): bool
     {
         return false;
     }
