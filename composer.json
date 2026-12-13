@@ -83,6 +83,13 @@
     }
   },
   "config": {
+    "policy": {
+      "advisories": {
+        "ignore-id": {
+          "GHSA-r8g6-2j96-hjg9": "Dev-only PSR-7 implementation for tests; MultipartStream is not used and no patched release supports PHP < 8.2."
+        }
+      }
+    },
     "sort-packages": true
   }
 }

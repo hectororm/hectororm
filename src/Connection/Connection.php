@@ -14,10 +14,14 @@ declare(strict_types=1);
 
 namespace Hector\Connection;
 
+use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use Exception;
 use Generator;
 use InvalidArgumentException;
 use LogicException;
+use Hector\Connection\Bind\BindParam;
 use Hector\Connection\Bind\BindParamList;
 use Hector\Connection\Driver\DriverInfo;
 use Hector\Connection\Exception\ConnectionException;
@@ -32,6 +36,7 @@ use Throwable;
 class Connection
 {
     public const DEFAULT_NAME = 'default';
+    public const DEFAULT_DATETIME_FORMAT = 'Y-m-d H:i:s';
 
     private ?PDO $pdo = null;
     private ?PDO $readPdo = null;
@@ -54,6 +59,12 @@ class Connection
      *                       shared by both the read/write and read-only connections.
      *                       Beware that options like PDO::ATTR_AUTOCOMMIT or PDO::ATTR_ERRMODE
      *                       may interfere with the internal transaction handling.
+     * @param string $dateTimeFormat Format of the date/time values bound to statements.
+     * @param DateTimeZone|null $timezone Storage timezone of the database: date/time values
+     *                                    bound to statements are converted to it, and the
+     *                                    session timezone of the server is set to it (MySQL,
+     *                                    MariaDB, PostgreSQL). Null means the PHP default
+     *                                    timezone, and leaves the session untouched.
      */
     public function __construct(
         protected string $dsn,
@@ -64,7 +75,9 @@ class Connection
         protected ?string $readDsn = null,
         protected string $name = self::DEFAULT_NAME,
         protected ?Logger $logger = null,
-        protected array $options = []
+        protected array $options = [],
+        protected string $dateTimeFormat = self::DEFAULT_DATETIME_FORMAT,
+        protected ?DateTimeZone $timezone = null,
     ) {
     }
 
@@ -94,16 +107,32 @@ class Connection
      * @param PDO|null $readPdo
      * @param string $name
      * @param Logger|null $logger
+     * @param string $dateTimeFormat
+     * @param DateTimeZone|null $timezone When given, the session timezone of the PDO
+     *                                    objects is set to it.
      *
      * @return self
+     * @throws ConnectionException If the server refuses the timezone
      */
     public static function fromPdo(
         PDO $pdo,
         ?PDO $readPdo = null,
         string $name = self::DEFAULT_NAME,
         ?Logger $logger = null,
+        string $dateTimeFormat = self::DEFAULT_DATETIME_FORMAT,
+        ?DateTimeZone $timezone = null,
     ): self {
-        $connection = new self('PDO', name: $name, logger: $logger);
+        $connection = new self(
+            'PDO',
+            name: $name,
+            logger: $logger,
+            dateTimeFormat: $dateTimeFormat,
+            timezone: $timezone,
+        );
+        $connection->initSessionTimezone($pdo);
+        if (null !== $readPdo) {
+            $connection->initSessionTimezone($readPdo);
+        }
         $connection->pdo = $pdo;
         $connection->readPdo = $readPdo;
 
@@ -128,6 +157,8 @@ class Connection
             'name' => $this->name,
             'logger' => $this->logger,
             'options' => $this->options,
+            'dateTimeFormat' => $this->dateTimeFormat,
+            'timezone' => $this->timezone?->getName(),
         ];
     }
 
@@ -145,6 +176,8 @@ class Connection
         $this->name = $data['name'];
         $this->logger = $data['logger'];
         $this->options = $data['options'] ?? [];
+        $this->dateTimeFormat = $data['dateTimeFormat'] ?? self::DEFAULT_DATETIME_FORMAT;
+        $this->timezone = true === isset($data['timezone']) ? new DateTimeZone($data['timezone']) : null;
     }
 
     /**
@@ -168,6 +201,26 @@ class Connection
     }
 
     /**
+     * Get the format of the date/time values bound to statements.
+     *
+     * @return string
+     */
+    public function getDateTimeFormat(): string
+    {
+        return $this->dateTimeFormat;
+    }
+
+    /**
+     * Get the storage timezone of the database.
+     *
+     * @return DateTimeZone|null Null means the PHP default timezone
+     */
+    public function getTimezone(): ?DateTimeZone
+    {
+        return $this->timezone;
+    }
+
+    /**
      * Get PDO.
      *
      * @return PDO
@@ -185,7 +238,7 @@ class Connection
         );
 
         try {
-            $this->pdo = new PDO($this->dsn, $this->username, $this->password, $this->options);
+            $pdo = new PDO($this->dsn, $this->username, $this->password, $this->options);
         } catch (PDOException $exception) {
             // Do not chain the PDOException: on PHP < 8.2 its stack trace holds
             // the password passed to the PDO constructor. Re-use its message
@@ -198,7 +251,10 @@ class Connection
             $logEntry?->end();
         }
 
-        return $this->pdo;
+        // Only keep a PDO whose session is initialized.
+        $this->initSessionTimezone($pdo);
+
+        return $this->pdo = $pdo;
     }
 
     /**
@@ -224,7 +280,7 @@ class Connection
         $logEntry = $this->logger?->newEntry($this->name, 'CONNECTION ' . $this->sanitizeDsn($this->readDsn));
 
         try {
-            $this->readPdo = new PDO($this->readDsn, $this->username, $this->password, $this->options);
+            $readPdo = new PDO($this->readDsn, $this->username, $this->password, $this->options);
         } catch (PDOException $exception) {
             throw new ConnectionException(
                 sprintf('Unable to connect to "%s": %s', $this->name, $exception->getMessage())
@@ -233,7 +289,80 @@ class Connection
             $logEntry?->end();
         }
 
-        return $this->readPdo;
+        $this->initSessionTimezone($readPdo);
+
+        return $this->readPdo = $readPdo;
+    }
+
+    /**
+     * Set the session timezone of the server to the storage timezone.
+     *
+     * Without a storage timezone, or with a driver without session timezone,
+     * the session is left untouched.
+     *
+     * @param PDO $pdo
+     *
+     * @throws ConnectionException If the server refuses the timezone
+     */
+    private function initSessionTimezone(PDO $pdo): void
+    {
+        if (null === $this->timezone) {
+            return;
+        }
+
+        $statement = $this->getSessionTimezoneStatement($pdo, $this->timezone);
+        if (null === $statement) {
+            return;
+        }
+
+        $logEntry = $this->logger?->newEntry($this->name, $statement);
+
+        try {
+            // PDO::exec() returns false instead of throwing with a silent error mode.
+            if (false === $pdo->exec($statement)) {
+                throw new PDOException($pdo->errorInfo()[2] ?? 'Unknown error');
+            }
+        } catch (PDOException $exception) {
+            throw new ConnectionException(
+                sprintf(
+                    'Unable to set the session timezone of "%s" to "%s": %s',
+                    $this->name,
+                    $this->timezone->getName(),
+                    $exception->getMessage()
+                ),
+                previous: $exception
+            );
+        } finally {
+            $logEntry?->end();
+        }
+    }
+
+    /**
+     * Get the statement setting the session timezone, if the driver has one.
+     *
+     * @param PDO $pdo
+     * @param DateTimeZone $timezone
+     *
+     * @return string|null
+     */
+    private function getSessionTimezoneStatement(PDO $pdo, DateTimeZone $timezone): ?string
+    {
+        $name = $timezone->getName();
+        // Fixed offsets and abbreviations have no location: they are sent as an offset.
+        $offset = false === $timezone->getLocation()
+            ? (new DateTimeImmutable('now', $timezone))->format('P')
+            : null;
+
+        return match (DriverInfo::fromPDO($pdo)->getDriver()) {
+            // UTC as an offset does not need the timezone tables of the server.
+            'mysql', 'mariadb', 'vitess' => 'SET time_zone = '
+                . $pdo->quote($offset ?? ('UTC' === $name ? '+00:00' : $name)),
+            // A quoted offset is read with the POSIX sign convention: use an interval.
+            'pgsql' => null === $offset
+                ? 'SET TIME ZONE ' . $pdo->quote($name)
+                : 'SET TIME ZONE INTERVAL ' . $pdo->quote($offset) . ' HOUR TO MINUTE',
+            default => null,
+        };
     }
 
     /**
@@ -580,6 +709,52 @@ class Connection
     }
 
     /**
+     * Convert date/time bind values to the storage format and timezone.
+     *
+     * The given list is never modified, as query builders reuse it: a new list
+     * is returned when a value has to be converted.
+     *
+     * @param BindParamList $bindParams
+     *
+     * @return BindParamList
+     */
+    private function convertBindParams(BindParamList $bindParams): BindParamList
+    {
+        $timezone = null;
+        $converted = [];
+
+        foreach ($bindParams as $bindParam) {
+            $value = $bindParam->getValue();
+            if (!$value instanceof DateTimeInterface) {
+                continue;
+            }
+
+            $timezone ??= $this->timezone ?? new DateTimeZone(date_default_timezone_get());
+            $converted[] = new BindParam(
+                $bindParam->getName(),
+                DateTimeImmutable::createFromInterface($value)
+                    ->setTimezone($timezone)
+                    ->format($this->dateTimeFormat),
+                $bindParam->getDataType(),
+            );
+        }
+
+        if ([] === $converted) {
+            return $bindParams;
+        }
+
+        $list = new BindParamList();
+        foreach ($bindParams as $bindParam) {
+            $list->add($bindParam);
+        }
+        foreach ($converted as $bindParam) {
+            $list->add($bindParam);
+        }
+
+        return $list;
+    }
+
+    /**
      * PDO execute.
      *
      * @param PDO $pdo
@@ -591,6 +766,7 @@ class Connection
     protected function pdoExecute(PDO $pdo, string $statement, BindParamList|array $input_parameters = []): PDOStatement
     {
         is_array($input_parameters) && $input_parameters = new BindParamList($input_parameters);
+        $input_parameters = $this->convertBindParams($input_parameters);
         $logEntry = $this->logger?->newEntry(
             $this->name,
             $statement,
