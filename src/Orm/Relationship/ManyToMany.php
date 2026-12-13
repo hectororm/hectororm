@@ -403,7 +403,7 @@ class ManyToMany extends Relationship
             $pivotKeys = $this->getPivotData($entity, $foreignEntity);
             $pivotExtra = $foreignEntity->getPivot()?->getData() ?? [];
 
-            if ([] !== $this->pivotDiscriminator && [] !== $pivotExtra) {
+            if ([] !== $pivotExtra) {
                 // Only exact, non-key column names are safe: integer keys are query builder assignments.
                 $extraColumns ??= array_diff_key(
                     array_flip($this->resolvePivotTable($this->pivotTable)->getColumnsName()),

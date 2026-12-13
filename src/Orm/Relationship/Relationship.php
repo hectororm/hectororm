@@ -118,6 +118,18 @@ abstract class Relationship
     }
 
     /**
+     * Get the fixed target column values identifying this relationship among others sharing the same keys.
+     *
+     * Empty unless the relationship is polymorphic.
+     *
+     * @return array<string, int|string>
+     */
+    public function getDiscriminator(): array
+    {
+        return [];
+    }
+
+    /**
      * Get builder for given entities.
      *
      * @param Entity ...$entities
@@ -261,6 +273,19 @@ abstract class Relationship
         Entity|Collection|null $value,
     ): Entity|Collection|null {
         return $value;
+    }
+
+    /**
+     * Whether this relationship references, through its own columns, the parent of the given relationship.
+     * Its cached value is then stale once that parent links or detaches the child.
+     *
+     * @internal
+     */
+    public function referencesParentOf(Relationship $parentRelationship): bool
+    {
+        return $this->getTargetEntity() === $parentRelationship->getSourceEntity()
+            && $this->getSourceColumns() === $parentRelationship->getTargetColumns()
+            && $this->getTargetColumns() === $parentRelationship->getSourceColumns();
     }
 
     /**
