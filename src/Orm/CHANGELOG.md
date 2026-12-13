@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restrict additional pivot data to non-key column names to protect many-to-many keys on insert and update (#204)
 - `ReflectionEntity::getMapper()` kept the mapper of the first ORM created in the process: after the ORM was created again (e.g. between tests), loaded entities were tracked by the previous ORM and `save()` tried to insert them. It now returns the mapper of the current ORM (#225)
+- `ReflectionEntity` kept the table, the version column check and the date/time storage types resolved with the first ORM created in the process: an ORM created again with another schema still used the previous one. They are now resolved again for the current ORM (#227)
 
 ## [1.6.0] - 2026-10-18
 
