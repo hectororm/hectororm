@@ -14,11 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `$timezone` of a connection is also applied to the session of the server when the connection is opened (read/write and read-only, and the PDO objects given to `Connection::fromPdo()`), so that `NOW()`, `CURRENT_TIMESTAMP` and MySQL/MariaDB `TIMESTAMP` columns follow the same timezone as the date/time values bound from PHP: `SET time_zone` on MySQL/MariaDB, `SET TIME ZONE` on PostgreSQL, nothing on SQLite. `UTC` is sent as `+00:00` and needs no timezone tables; a named timezone needs them on MySQL/MariaDB. A timezone refused by the server throws a `ConnectionException`. Without `$timezone`, the session is left untouched (#207)
 - Added `DriverCapabilities::hasGeneratedColumns()` for the `GENERATED ALWAYS AS (...) STORED` baseline (MySQL 5.7.6+, MariaDB 10.2.1+, SQLite 3.31.0+ and PostgreSQL 12+) and `hasVirtualGeneratedColumns()` for VIRTUAL support in addition to that baseline (PostgreSQL 18+). Server version suffixes are accepted; unknown engines or versions return `false` (#205)
 - Added `DriverCapabilities::hasUpsert()` for native upsert support (MySQL, MariaDB, SQLite 3.24.0+ and PostgreSQL 9.5+) and `DriverCapabilities::hasInsertRowAlias()` for the `INSERT ... VALUES (...) AS alias` row alias (MySQL 8.0.19+) (#192)
+- `DriverCapabilities::hasForShare()`: whether the engine supports the `FOR SHARE` syntax for shared row locks (MySQL 8.0+, PostgreSQL); engines locking rows without it use `LOCK IN SHARE MODE` (MySQL < 8.0, MariaDB) (#219)
 
 ### Changed
 
 - Date/time objects implementing `Stringable` (e.g. Carbon, Chronos) were bound through `__toString()`, in their own timezone; they are now converted like any other `DateTimeInterface`, with the format and storage timezone of the connection. The result only differs for an object whose timezone is not the storage timezone, or whose `__toString()` format is not the connection format (#203)
-- **Interface compatibility (1.7):** third-party implementations of `DriverCapabilities` must implement `hasGeneratedColumns()` and `hasVirtualGeneratedColumns()` (#205), `hasUpsert()` and `hasInsertRowAlias()` (#192). The interface describes the engines supported by Hector and can gain methods in minor releases
+- **Interface compatibility (1.7):** third-party implementations of `DriverCapabilities` must implement `hasGeneratedColumns()` and `hasVirtualGeneratedColumns()` (#205), `hasUpsert()` and `hasInsertRowAlias()` (#192), and `hasForShare()` (#219). The interface describes the engines supported by Hector and can gain methods in minor releases
 
 ## [1.6.0] - 2026-10-18
 

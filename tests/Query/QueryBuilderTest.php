@@ -171,6 +171,59 @@ class QueryBuilderTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider forShareProvider
+     */
+    public function testForShare(string $driver, string $version, bool $skipLocked, string $expectedSuffix): void
+    {
+        $connection = $this->getRecordingConnection($driver, $version);
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->columns('*');
+
+        $this->assertSame($queryBuilder, $queryBuilder->forShare($skipLocked));
+
+        $queryBuilder->fetchOne();
+        iterator_to_array($queryBuilder->fetchAll());
+        iterator_to_array($queryBuilder->fetchColumn());
+
+        $this->assertSame(
+            array_fill(0, 3, 'SELECT * FROM `table`' . $expectedSuffix),
+            $connection->statements,
+        );
+    }
+
+    public function forShareProvider(): array
+    {
+        return [
+            'mysql 8.0' => ['mysql', '8.0.30', false, ' FOR SHARE'],
+            'mysql 8.0 skip locked' => ['mysql', '8.0.30', true, ' FOR SHARE SKIP LOCKED'],
+            'mysql 5.7 skip locked' => ['mysql', '5.7.40', true, ' LOCK IN SHARE MODE'],
+            'mariadb 10.5 skip locked' => ['mariadb', '10.5.0', true, ' LOCK IN SHARE MODE'],
+            'mariadb 10.6 skip locked' => ['mariadb', '10.6.0', true, ' LOCK IN SHARE MODE SKIP LOCKED'],
+            'pgsql' => ['pgsql', '16.0', false, ' FOR SHARE'],
+            'sqlite' => ['sqlite', '3.45.0', true, ''],
+        ];
+    }
+
+    public function testForShareIsNotAppliedToCountExistsAndPagination(): void
+    {
+        $connection = $this->getRecordingConnection();
+        $queryBuilder = new QueryBuilder($connection);
+        $queryBuilder->from('`table`')->orderBy('table_id')->forShare();
+
+        $queryBuilder->count();
+        $queryBuilder->exists();
+        $queryBuilder->paginate(new OffsetPaginationRequest(page: 1, perPage: 2), withTotal: true)->getTotal();
+
+        $this->assertNotEmpty($connection->statements);
+        foreach ($connection->statements as $statement) {
+            $this->assertStringNotContainsString('SHARE', $statement);
+        }
+
+        $queryBuilder->fetchOne();
+        $this->assertStringEndsWith(' FOR SHARE', end($connection->statements));
+    }
+
     public function testForUpdateIsNotAppliedToCountExistsAndStatement(): void
     {
         $connection = $this->getRecordingConnection();
