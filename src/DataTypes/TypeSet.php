@@ -112,6 +112,18 @@ class TypeSet implements Countable
     }
 
     /**
+     * Has type?
+     *
+     * @param string $type
+     *
+     * @return bool
+     */
+    public function has(string $type): bool
+    {
+        return array_key_exists($type, $this->types);
+    }
+
+    /**
      * Get type by name.
      *
      * @param string $type

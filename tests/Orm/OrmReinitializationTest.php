@@ -18,6 +18,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Hector\Connection\Connection;
 use Hector\DataTypes\Type\DateTimeType;
+use Hector\DataTypes\Type\NumericType;
+use Hector\DataTypes\Type\StringType;
 use Hector\Orm\Attributes as OrmAttribute;
 use Hector\Orm\Entity\MagicEntity;
 use Hector\Orm\Entity\ReflectionEntity;
@@ -34,6 +36,7 @@ use PHPUnit\Framework\TestCase;
 class OrmReinitializationTest extends TestCase
 {
     private const ITEM = 'reinitialized_item (id INTEGER PRIMARY KEY, label TEXT NOT NULL)';
+    private const PRICED_ITEM = 'reinitialized_priced_item (id INTEGER PRIMARY KEY, price MONEY NULL)';
 
     private ?Orm $previousOrm;
     private string $previousTimezone;
@@ -145,6 +148,42 @@ class OrmReinitializationTest extends TestCase
         $this->newOrm('reinitialized_dated_item (id INTEGER PRIMARY KEY, happened DATE NULL)', $utc);
         $this->assertSame('2026-01-15 00:30:00', $reflection->getType('happened')->toSchema($date));
     }
+
+    public function testTypeDeclaredByTheCurrentOrmReplacesTheStringFallback(): void
+    {
+        $reflection = ReflectionEntity::get(ReinitializedPricedItem::class);
+
+        $this->newOrm(self::PRICED_ITEM);
+        $this->assertInstanceOf(StringType::class, $reflection->getType('price'));
+
+        $type = new NumericType();
+        $this->newOrm(self::PRICED_ITEM)->getTypes()->add('money', $type);
+
+        $this->assertSame($type, $reflection->getType('price'));
+    }
+
+    public function testTypeAddedAfterTheStringFallbackIsUsed(): void
+    {
+        $reflection = ReflectionEntity::get(ReinitializedPricedItem::class);
+
+        $orm = $this->newOrm(self::PRICED_ITEM);
+        $this->assertInstanceOf(StringType::class, $reflection->getType('price'));
+
+        $type = new NumericType();
+        $orm->getTypes()->add('money', $type);
+
+        $this->assertSame($type, $reflection->getType('price'));
+    }
+
+    public function testStringFallbackIsNotSerializedAsADeclaredType(): void
+    {
+        $reflection = ReflectionEntity::get(ReinitializedPricedItem::class);
+
+        $this->newOrm(self::PRICED_ITEM);
+        $reflection->getType('price');
+
+        $this->assertSame([], $reflection->__serialize()['types']);
+    }
 }
 
 #[OrmAttribute\Table('reinitialized_item', 'main')]
@@ -161,5 +200,10 @@ class ReinitializedVersionedItem extends MagicEntity
 #[OrmAttribute\Table('reinitialized_dated_item', 'main')]
 #[OrmAttribute\Type('happened', DateTimeType::class)]
 class ReinitializedDatedItem extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('reinitialized_priced_item', 'main')]
+class ReinitializedPricedItem extends MagicEntity
 {
 }
