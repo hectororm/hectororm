@@ -38,6 +38,7 @@ use ReflectionClass;
 use ReflectionException;
 use ReflectionProperty;
 use UnexpectedValueException;
+use WeakReference;
 
 /**
  * @property-read string|Entity $class Class of entity
@@ -78,9 +79,11 @@ class ReflectionEntity
     private array $types = [];
     private array $hidden;
     private ?string $version;
-    private bool $versionValidated = false;
 
+    /** @var WeakReference<Orm>|null ORM which resolved the table, the version column check and the storage types */
+    private ?WeakReference $resolvedWith = null;
     private ?Table $tableInstance = null;
+    private bool $versionValidated = false;
     /** @var array<string, array{0: TypeInterface, 1: DateTimeZone, 2: TypeInterface}> Types by column */
     private array $storageTypes = [];
     private ReflectionClass $reflection;
@@ -470,12 +473,14 @@ class ReflectionEntity
      */
     public function getTable(): Table
     {
+        $orm = $this->currentOrm();
+
         try {
             // Cache the resolved table: getTable() is called very frequently (every query
             // build, hydration, persist and relationship resolution) and each resolution is a
             // schema-container lookup. The `??` already intended this; the assignment was missing.
             return $this->tableInstance ??=
-                Orm::get()->getSchemaContainer()->getTable($this->table, $this->schema, $this->connection);
+                $orm->getSchemaContainer()->getTable($this->table, $this->schema, $this->connection);
         } catch (NotFoundException $e) {
             throw new OrmException(
                 sprintf('Table "%s" not found for entity "%s"', $this->table, $this->entity),
@@ -538,11 +543,16 @@ class ReflectionEntity
      */
     public function getVersionColumn(): ?string
     {
-        if (null === $this->version || true === $this->versionValidated) {
+        if (null === $this->version) {
+            return null;
+        }
+
+        // Resolving the table first forgets a check made with a previous ORM.
+        $table = $this->getTable();
+        if (true === $this->versionValidated) {
             return $this->version;
         }
 
-        $table = $this->getTable();
         $reason = null;
 
         if (false === $table->hasColumn($this->version)) {
@@ -632,6 +642,29 @@ class ReflectionEntity
         $this->storageTypes[$column] = [$type, $timezone, $storageType];
 
         return $storageType;
+    }
+
+    /**
+     * Get the current ORM, forgetting what was resolved with another one.
+     *
+     * Reflections are kept for the whole process, whereas the ORM can be created again (e.g. between tests).
+     *
+     * @return Orm
+     * @throws OrmException
+     */
+    private function currentOrm(): Orm
+    {
+        $orm = Orm::get();
+        if ($orm === $this->resolvedWith?->get()) {
+            return $orm;
+        }
+
+        $this->resolvedWith = WeakReference::create($orm);
+        $this->tableInstance = null;
+        $this->versionValidated = false;
+        $this->storageTypes = [];
+
+        return $orm;
     }
 
     /////////////////
