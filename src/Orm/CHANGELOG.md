@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-13
+
 ### Added
 
 - Opt-in optimistic locking with an integer version column declared with the `Version` attribute: updates increment the version atomically. Stale saves and deletions throw an `OptimisticLockException` even on repeated attempts (#191)

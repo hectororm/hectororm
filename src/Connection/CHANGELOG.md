@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-13
+
 ### Added
 
 - `DateTimeInterface` values can now be bound to statements (`execute()`, `fetchOne()`, `fetchAll()`, `fetchColumn()`, `yieldAll()`, `yieldColumn()`), as an array value or through a `BindParam`/`BindParamList`: they are converted to the storage timezone of the connection and formatted when the statement is executed, instead of raising `Object of class DateTimeImmutable could not be converted to string`. The bind list given by the caller is never modified, and the logger receives the converted values (#203)

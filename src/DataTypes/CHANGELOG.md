@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-13
+
 ### Added
 
 - Added `StorageTimezoneAwareInterface`, implemented by `DateTimeType`: `withStorageTimezone(DateTimeZone)` returns a new type reading and writing the stored values in the given timezone, for the layers knowing the timezone of the database (e.g. the connection of an entity). The `$timezone` of a `DateTimeType` is then only the timezone of the objects it returns; without a storage timezone, it is still used for both (#206)
