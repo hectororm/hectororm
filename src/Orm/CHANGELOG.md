@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Relationship::getDiscriminator()` to expose the fixed target column values of a polymorphic relationship (#196)
 - `MorphTo` attribute and `Relationships::morphTo()` to declare the child side of a polymorphic relationship: repeated under the same `name`, it resolves to the target named by the row's discriminator; under its own `name`, it resolves to that target or `null`. Saving an assignment writes the key and discriminator and invalidates cached relationships sharing those columns (#197)
 - Conditions through a `MorphTo` relationship with a single target (e.g. `where('article.title', ...)`) join on the discriminator; a relationship with several targets cannot be joined (#197)
+- `MorphToMany` attribute and `Relationships::morphToMany()` to declare a many-to-many relationship through a pivot table shared with other entities: an explicit `discriminator` mapping pivot columns to string or integer values (e.g. `['taggable_type' => 'article']`) filters reads and joins and is part of every pivot write. Additional pivot data must use exact schema column names and cannot override the foreign keys or discriminator (#200)
+- `ManyToMany::getPivotDiscriminator()` to expose the fixed pivot column values of a polymorphic many-to-many relationship (#200)
 
 ### Changed
 
