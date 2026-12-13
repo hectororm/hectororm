@@ -37,7 +37,6 @@ use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionProperty;
-use UnexpectedValueException;
 use WeakReference;
 
 /**
@@ -76,7 +75,7 @@ class ReflectionEntity
     private ?string $schema = null;
     private ?string $connection = null;
     private ?array $primaryColumns;
-    private array $types = [];
+    private array $types;
     private array $hidden;
     private ?string $version;
 
@@ -593,13 +592,13 @@ class ReflectionEntity
                 return $this->withStorageTimezone($column, $this->types[$column]);
             }
 
-            try {
-                $type = Orm::get()->getTypes()->get($this->getTable()->getColumn($column)->getType());
-            } catch (UnexpectedValueException) {
-                return $this->types[$column] = new StringType();
+            $types = Orm::get()->getTypes();
+            $type = $this->getTable()->getColumn($column)->getType();
+            if (false === $types->has($type)) {
+                return new StringType();
             }
 
-            return $this->withStorageTimezone($column, $type);
+            return $this->withStorageTimezone($column, $types->get($type));
         } catch (Exception $exception) {
             throw new OrmException(sprintf('Type error for column %s', $column), previous: $exception);
         }

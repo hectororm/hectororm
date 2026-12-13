@@ -51,6 +51,18 @@ class TypeSetTest extends TestCase
         $this->assertSame($typeObj, $typeSet->get('fake'));
     }
 
+    public function testHas(): void
+    {
+        $typeSet = new TypeSet();
+
+        $this->assertTrue($typeSet->has('varchar'));
+        $this->assertFalse($typeSet->has('fake'));
+
+        $typeSet->add('fake', new StringType());
+
+        $this->assertTrue($typeSet->has('fake'));
+    }
+
     public function testGet(): void
     {
         $typeSet = new TypeSet();
