@@ -34,6 +34,19 @@ abstract class AbstractQueryPaginator implements QueryPaginatorInterface
     }
 
     /**
+     * Clone the builder for a pagination query.
+     *
+     * Pagination never locks rows: the lock set with forUpdate() is removed from the clone, the original builder
+     * keeps it.
+     *
+     * @return QueryBuilder
+     */
+    protected function cloneBuilder(): QueryBuilder
+    {
+        return (clone $this->builder)->resetLock();
+    }
+
+    /**
      * Get user-defined bounds from the builder.
      *
      * Returns a clone of the limit component that was set on the builder

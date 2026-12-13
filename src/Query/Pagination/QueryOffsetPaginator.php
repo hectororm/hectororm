@@ -34,7 +34,7 @@ class QueryOffsetPaginator extends AbstractQueryPaginator
         $builderLimit = $bounds->getLimit();
         $requestLimit = $request->getLimit();
 
-        $countBuilder = $this->withTotal ? clone $this->builder : null;
+        $countBuilder = $this->withTotal ? $this->cloneBuilder() : null;
 
         // Compute effective SQL limit, bounded by user-defined limit.
         // When remaining items in the window exceed requestLimit, add +1 for
@@ -48,7 +48,7 @@ class QueryOffsetPaginator extends AbstractQueryPaginator
         }
 
         $items = $this->fetchItems(
-            (clone $this->builder)
+            $this->cloneBuilder()
                 ->limit($effectiveLimit, $baseOffset + $request->getOffset())
         );
 

@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DateTimeInterface` values are supported wherever a value is bound (conditions, `BETWEEN`, `IN` lists, `insert()` and `update()` values, `Raw` binds): the connection converts them to its date/time format and storage timezone when the query runs (#203)
 - `QueryBuilder::upsert(array $rows, array $uniqueBy, ?array $update = null)` for a native, atomic "insert or update on conflict" in a single statement, with multiple rows, composite conflict keys, bound values and quoted column names. The SQL is driver- and version-aware: `ON DUPLICATE KEY UPDATE` on MySQL/MariaDB (through a row alias on MySQL 8.0.19+, `VALUES()` otherwise) and `ON CONFLICT ... DO UPDATE` on PostgreSQL 9.5+ and SQLite 3.24.0+. Without `$update`, every inserted column but the conflict ones is updated; with an empty list, existing rows are left untouched. An unsupported driver or version throws a `RuntimeException` instead of falling back to a non-atomic read-then-write. **Note:** MySQL/MariaDB detect the conflict on any primary/unique index and do not honor `$uniqueBy`, and the affected-row count is driver-specific (#192)
 - `Upsert` statement, with support for explicit bindings in `Raw` values, usable with or without a `QueryBuilder` (#192)
+- `QueryBuilder::forUpdate(bool $skipLocked = false)` to lock the rows selected by `fetchOne()`/`fetchAll()`/`fetchColumn()` as part of the builder state: a blocking `FOR UPDATE` by default, `FOR UPDATE SKIP LOCKED` on request (plain `FOR UPDATE` when the driver does not support it, no clause on SQLite). The lock never applies to `count()`, `exists()`, `getStatement()`, sub statements or pagination queries (#217)
+- `QueryBuilder::resetLock()` to remove the lock clause from the next queries; it does not release locks already acquired (#217)
+- `Component\Lock` and `Clause\Lock` (#217)
+
+### Changed
+
+- Paginators remove the builder lock from the queries they run (the original builder keeps it) (#217)
+
+### Deprecated
+
+- `lock` and `skipLocked` parameters of `QueryBuilder::fetchOne()`/`fetchAll()`/`fetchColumn()`, and the protected `QueryBuilder::addLockForUpdate()`: use `forUpdate()` instead, removal in 2.0. Locking with `lock: true` triggers a single `E_USER_DEPRECATED` (replacing the 1.6 deprecation about omitting `skipLocked`), behaves as before and takes precedence over the builder lock (#217)
 
 ## [1.6.0] - 2026-10-18
 

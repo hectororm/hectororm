@@ -78,8 +78,8 @@ class QueryCursorPaginator extends AbstractQueryPaginator
         // Read user-defined bounds before cloning
         $bounds = $this->getBuilderBounds();
 
-        $countBuilder = $this->withTotal ? clone $this->builder : null;
-        $builder = clone $this->builder;
+        $countBuilder = $this->withTotal ? $this->cloneBuilder() : null;
+        $builder = $this->cloneBuilder();
         $position = $request->getPosition();
         $isBackward = $request->isBackward();
 
