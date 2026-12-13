@@ -83,7 +83,6 @@ class ReflectionEntity
     private ?Table $tableInstance = null;
     /** @var array<string, array{0: TypeInterface, 1: DateTimeZone, 2: TypeInterface}> Types by column */
     private array $storageTypes = [];
-    private Mapper $mapperInstance;
     private ReflectionClass $reflection;
 
     /**
@@ -518,7 +517,7 @@ class ReflectionEntity
      */
     public function getMapper(): Mapper
     {
-        return $this->mapperInstance ?? $this->mapperInstance = Orm::get()->getMapper($this->entity);
+        return Orm::get()->getMapper($this->entity);
     }
 
     /**
