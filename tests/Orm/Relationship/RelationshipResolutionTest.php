@@ -51,12 +51,23 @@ class RelationshipResolutionTest extends TestCase
         $connection->execute('PRAGMA foreign_keys = ON');
         $connection->execute(
             'CREATE TABLE resolution_category (id INTEGER PRIMARY KEY, '
-            . 'parent_id INTEGER REFERENCES resolution_category(id))',
+            . 'parent_id INTEGER REFERENCES resolution_category)',
         );
         $connection->execute('CREATE TABLE resolution_parent (id INTEGER PRIMARY KEY)');
         $connection->execute(
             'CREATE TABLE resolution_child (id INTEGER PRIMARY KEY, '
             . 'parent_id INTEGER REFERENCES resolution_parent(id))',
+        );
+        $connection->execute(
+            'CREATE TABLE resolution_pair (id INTEGER, tenant INTEGER, PRIMARY KEY (id, tenant))',
+        );
+        $connection->execute(
+            'CREATE TABLE resolution_link (id INTEGER PRIMARY KEY, parent_id INTEGER, tenant_id INTEGER, '
+            . 'FOREIGN KEY (tenant_id, parent_id) REFERENCES Resolution_Pair(TENANT, ID))',
+        );
+        $connection->execute(
+            'CREATE TABLE resolution_message (id INTEGER PRIMARY KEY, sender_id INTEGER REFERENCES resolution_parent, '
+            . 'recipient_id INTEGER REFERENCES resolution_parent(id))',
         );
         $this->orm = new Orm($connection, (new Sqlite($connection))->generateSchemas('main'));
     }
@@ -585,6 +596,30 @@ class RelationshipResolutionTest extends TestCase
         $this->assertSame(2, ResolutionImplicitChild::findOrFail(1)->parent->id);
     }
 
+    public function testImplicitColumnsFollowShorthandReference(): void
+    {
+        $entity = ResolutionConcreteFirstCategory::class;
+        $relation = new ManyToOne('parent', $entity, $entity);
+        $this->assertSame(['parent_id'], $relation->getSourceColumns());
+    }
+
+    public function testImplicitColumnsFollowPrimaryKeyOrderWithMixedCaseReferences(): void
+    {
+        $relation = new ManyToOne('pair', ResolutionLink::class, ResolutionPair::class);
+        $this->assertSame(['parent_id', 'tenant_id'], $relation->getSourceColumns());
+        $this->assertSame(['id', 'tenant'], $relation->getTargetColumns());
+    }
+
+    public function testAmbiguousForeignKeysRequireExplicitColumns(): void
+    {
+        $messages = new OneToMany('sent', ResolutionParent::class, ResolutionMessage::class, ['id' => 'sender_id']);
+        $this->assertSame(['sender_id'], $messages->getTargetColumns());
+
+        $this->expectException(RelationException::class);
+        $this->expectExceptionMessage('explicit columns');
+        new OneToMany('messages', ResolutionParent::class, ResolutionMessage::class);
+    }
+
     public function testLoadingCollectionSetsInverseUsingColumnFilteredLookup(): void
     {
         $this->orm->getConnection()->execute('INSERT INTO resolution_category VALUES (1, NULL), (2, 1)');
@@ -617,6 +652,21 @@ class ResolutionInverseFirstCategory extends MagicEntity
 #[OrmAttribute\HasOne(ResolutionInvalidCategory::class, 'parent', ['parent_id' => 'id'])]
 #[OrmAttribute\BelongsTo(ResolutionInvalidCategory::class, 'children', 'missing')]
 class ResolutionInvalidCategory extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_pair')]
+class ResolutionPair extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_link')]
+class ResolutionLink extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_message')]
+class ResolutionMessage extends MagicEntity
 {
 }
 

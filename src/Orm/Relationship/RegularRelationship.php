@@ -18,6 +18,8 @@ use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Exception\OrmException;
+use Hector\Orm\Exception\RelationException;
+use Hector\Orm\Orm;
 use Hector\Orm\Query\Builder;
 use Hector\Query\Component\Conditions;
 use Hector\Query\Statement\Expression;
@@ -52,7 +54,7 @@ abstract class RegularRelationship extends Relationship
     }
 
     /**
-     * Use a unique foreign key to the primary index, otherwise keep the same-name convention.
+     * Keep the same-name convention only when no foreign key matches the primary index.
      */
     protected function inferForeignColumns(
         ReflectionEntity $dependent,
@@ -63,25 +65,41 @@ abstract class RegularRelationship extends Relationship
             return $primary;
         }
 
+        $sqlite = 'sqlite' === Orm::get()->getConnection($principal->connection)->getDriverInfo()->getDriver();
+        $normalize = static fn(string $name): string => $sqlite ? strtolower($name) : $name;
         $table = $principal->getTable();
+        $normalizedPrimary = array_map($normalize, $primary);
         $columns = null;
         foreach ($dependent->getTable()->getForeignKeys() as $key) {
             if (
-                $key->getReferencedTableName() !== $table->getName()
-                || $key->getReferencedSchemaName() !== $table->getSchemaName()
+                $normalize($key->getReferencedTableName()) !== $normalize($table->getName())
+                || $normalize($key->getReferencedSchemaName()) !== $normalize($table->getSchemaName())
             ) {
                 continue;
             }
 
             $references = $key->getReferencedColumnsName();
-            if (count($references) !== count($primary) || !empty(array_diff($primary, $references))) {
+            if (count($references) !== count($primary)) {
+                continue;
+            }
+
+            // SQLite reports one NULL per column for REFERENCES table without a column list.
+            if ($sqlite && $references === array_fill(0, count($primary), null)) {
+                $references = $normalizedPrimary;
+            } else {
+                $references = array_map($normalize, $references);
+            }
+            if (!empty(array_diff($normalizedPrimary, $references))) {
                 continue;
             }
 
             $mapping = array_combine($references, $key->getColumnsName());
-            $candidate = array_map(fn($column) => $mapping[$column], $primary);
+            $candidate = array_map(fn($column) => $mapping[$column], $normalizedPrimary);
             if (null !== $columns && $columns !== $candidate) {
-                return $primary;
+                throw new RelationException(sprintf(
+                    'Relationship "%s" matches multiple foreign keys and requires explicit columns',
+                    $this->name,
+                ));
             }
 
             $columns = $candidate;
