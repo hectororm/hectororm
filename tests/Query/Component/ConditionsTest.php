@@ -289,6 +289,22 @@ class ConditionsTest extends TestCase
         );
     }
 
+    public function testStaticConditionAndValueClosures(): void
+    {
+        $select = new Select();
+        $select->where('account_id', 1);
+        $select->where(static function ($where): void {
+            $where->where('status', '=', static fn(): string => 'open');
+        });
+        $binds = new BindParamList();
+
+        $this->assertSame('account_id = :_h_0 AND ( status = :_h_1 )', $select->where->getStatement($binds));
+        $this->assertSame(
+            ['_h_0' => 1, '_h_1' => 'open'],
+            array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
+        );
+    }
+
     public function testConditionsWithCallback(): void
     {
         $nbCallbackCalled = 0;
@@ -317,6 +333,19 @@ class ConditionsTest extends TestCase
             array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
         );
         $this->assertEquals(1, $nbCallbackCalled);
+    }
+
+    public function testArrowFunctionReturningItsConditions(): void
+    {
+        $select = new Select();
+        $select->where(fn($where) => $where->where('status', 'open'));
+        $binds = new BindParamList();
+
+        $this->assertSame('( status = :_h_0 )', $select->where->getStatement($binds));
+        $this->assertSame(
+            ['_h_0' => 'open'],
+            array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
+        );
     }
 
     public function testConditionsWithValueCallback(): void

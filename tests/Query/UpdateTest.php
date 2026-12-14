@@ -12,6 +12,7 @@
 
 namespace Hector\Query\Tests;
 
+use ArrayIterator;
 use Hector\Connection\Bind\BindParam;
 use Hector\Connection\Bind\BindParamList;
 use Hector\Connection\Driver\DriverInfo;
@@ -193,6 +194,17 @@ class UpdateTest extends TestCase
             'UPDATE products SET `stock` = `stock` + :_h_0',
             $update->getStatement($binds)
         );
+    }
+
+    public function testGetStatementRejectsIterableValue(): void
+    {
+        $update = new Update();
+        $update->from('invoice');
+        $update->assign('metadata', new ArrayIterator(['po' => 'X']));
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $update->getStatement(new BindParamList());
     }
 
     public function testArithmeticValueRejectedInCondition(): void
