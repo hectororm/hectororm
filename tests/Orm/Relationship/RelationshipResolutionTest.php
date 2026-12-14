@@ -69,6 +69,13 @@ class RelationshipResolutionTest extends TestCase
             'CREATE TABLE resolution_message (id INTEGER PRIMARY KEY, sender_id INTEGER REFERENCES resolution_parent, '
             . 'recipient_id INTEGER REFERENCES resolution_parent(id))',
         );
+        // SQLite lists foreign keys in reverse declaration order, so the same-name match comes last.
+        $connection->execute(
+            'CREATE TABLE resolution_revision (ID INTEGER, Tenant INTEGER, author_id INTEGER, editor_id INTEGER, '
+            . 'FOREIGN KEY (Tenant, ID) REFERENCES resolution_pair(tenant, id), '
+            . 'FOREIGN KEY (author_id, Tenant) REFERENCES resolution_pair, '
+            . 'FOREIGN KEY (editor_id, Tenant) REFERENCES resolution_pair)',
+        );
         $this->orm = new Orm($connection, (new Sqlite($connection))->generateSchemas('main'));
     }
 
@@ -617,6 +624,13 @@ class RelationshipResolutionTest extends TestCase
         $this->assertSame(['id', 'tenant'], $relation->getTargetColumns());
     }
 
+    public function testSameNameForeignKeyTakesPrecedenceAfterTwoOtherMatches(): void
+    {
+        $relation = new ManyToOne('pair', ResolutionRevision::class, ResolutionPair::class);
+        $this->assertSame(['ID', 'Tenant'], $relation->getSourceColumns());
+        $this->assertSame(['id', 'tenant'], $relation->getTargetColumns());
+    }
+
     public function testAmbiguousForeignKeysRequireExplicitColumns(): void
     {
         $messages = new OneToMany('sent', ResolutionParent::class, ResolutionMessage::class, ['id' => 'sender_id']);
@@ -675,6 +689,11 @@ class ResolutionPair extends MagicEntity
 
 #[OrmAttribute\Table('resolution_link')]
 class ResolutionLink extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_revision')]
+class ResolutionRevision extends MagicEntity
 {
 }
 

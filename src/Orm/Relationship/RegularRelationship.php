@@ -54,7 +54,7 @@ abstract class RegularRelationship extends Relationship
     }
 
     /**
-     * Keep the same-name convention only when no foreign key matches the primary index.
+     * Prefer a same-name foreign key, then a unique mapping. Fall back to primary names without a match.
      */
     protected function inferForeignColumns(
         ReflectionEntity $dependent,
@@ -70,6 +70,8 @@ abstract class RegularRelationship extends Relationship
         $table = $principal->getTable();
         $normalizedPrimary = array_map($normalize, $primary);
         $columns = null;
+        $sameName = null;
+        $ambiguous = false;
         foreach ($dependent->getTable()->getForeignKeys() as $key) {
             if (
                 $normalize($key->getReferencedTableName()) !== $normalize($table->getName())
@@ -103,15 +105,25 @@ abstract class RegularRelationship extends Relationship
             }
 
             $mapping = array_combine($references, $key->getColumnsName());
-            $candidate = array_map(fn($column) => $mapping[$column], $normalizedPrimary);
-            if (null !== $columns && $columns !== $candidate) {
-                throw new RelationException(sprintf(
-                    'Relationship "%s" matches multiple foreign keys and requires explicit columns',
-                    $this->name,
-                ));
+            $candidate = array_map(static fn(string $column): string => $mapping[$column], $normalizedPrimary);
+            if (array_map($normalize, $candidate) === $normalizedPrimary) {
+                $sameName = $candidate;
+            } elseif (null !== $columns && $columns !== $candidate) {
+                $ambiguous = true;
             }
 
             $columns = $candidate;
+        }
+
+        if (null !== $sameName) {
+            return $sameName;
+        }
+
+        if ($ambiguous) {
+            throw new RelationException(sprintf(
+                'Relationship "%s" matches multiple foreign keys and requires explicit columns',
+                $this->name,
+            ));
         }
 
         return $columns ?? $primary;
