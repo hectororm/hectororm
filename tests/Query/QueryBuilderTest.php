@@ -30,6 +30,7 @@ use Hector\Query\Select;
 use Hector\Query\Statement\Decrement;
 use Hector\Query\Statement\Increment;
 use InvalidArgumentException;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 
@@ -90,19 +91,19 @@ class QueryBuilderTest extends TestCase
                 return null;
             }
 
-            public function fetchAll(string $statement, BindParamList|array $input_parameters = []): array
+            public function yieldAll(string $statement, BindParamList|array $input_parameters = []): Generator
             {
                 $this->statements[] = $statement;
-                return [];
+                yield from [];
             }
 
-            public function fetchColumn(
+            public function yieldColumn(
                 string $statement,
                 BindParamList|array $input_parameters = [],
                 int $column = 0
-            ): array {
+            ): Generator {
                 $this->statements[] = $statement;
-                return [];
+                yield from [];
             }
         };
     }
@@ -393,6 +394,49 @@ class QueryBuilderTest extends TestCase
         $this->assertNotNull($result);
         $this->assertContains("Foo", $result);
         $this->assertContains("Bar", $result);
+    }
+
+    public static function fetchGeneratorProvider(): iterable
+    {
+        yield 'rows' => [false];
+        yield 'second column' => [true];
+    }
+
+    /**
+     * @dataProvider fetchGeneratorProvider
+     */
+    public function testFirstResultDoesNotRequireFetchingAllRows(bool $column): void
+    {
+        $calls = 0;
+        $observe = static function (int $id) use (&$calls): string {
+            ++$calls;
+
+            return 'item-' . $id;
+        };
+        if (PHP_VERSION_ID >= 80400) {
+            $pdo = PDO::connect('sqlite::memory:');
+            $pdo->createFunction('observe', $observe, 1);
+        } else {
+            $pdo = new PDO('sqlite::memory:');
+            $pdo->sqliteCreateFunction('observe', $observe, 1);
+        }
+        $connection = Connection::fromPdo($pdo);
+        $connection->execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
+        $connection->execute('INSERT INTO items VALUES (1), (2), (3), (4), (5)');
+
+        $builder = (new QueryBuilder($connection))
+            ->from('items')
+            ->column('id')
+            ->column('observe(id)', 'label')
+            ->where('id', '>', 1)
+            ->orderBy('id');
+        $results = $column ? $builder->fetchColumn(1) : $builder->fetchAll();
+
+        $this->assertSame(0, $calls);
+        $first = $results->current();
+        $this->assertSame('item-2', $column ? $first : $first['label']);
+        // Allow the driver to read ahead, but not to evaluate all four matching rows.
+        $this->assertLessThan(4, $calls);
     }
 
     public function testSelect(): void

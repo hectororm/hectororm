@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `yield()` and the default lazy `chunk()` now read rows from the connection as the iteration advances instead of collecting the whole result in a PHP array first, so the loop body or the callback runs while the result is active on the connection. With unbuffered MySQL queries (`PDO::MYSQL_ATTR_USE_BUFFERED_QUERY` set to `false`), a callback querying that connection (e.g. `Collection::load()`) now throws a `PDOException` (error 2014): use `chunk(..., lazy: false)` or `chunkPaginate()`. On SQLite, rows written through that connection during the iteration may now be returned by it: collect the identifiers before writing when the input set must not change (#244)
+
 ### Fixed
 
+- Infer implicit OneToMany and ManyToOne columns from foreign keys to the primary index, including SQLite shorthand references and mixed-case identifiers. Prefer a same-name mapping and require explicit columns if ambiguity remains or a SQLite shorthand reference conflicts with the entity primary key (#243)
 - Preserve unmapped columns when saving a partially mapped entity with GenericMapper (#239)
 - Entity queries now honor the class-level `#[OrderBy]` attributes (repeatable, applied in declaration order) when the query has no order of its own (set on the builder, by a relationship or inside a condition closure), still selects the entity columns and has no `GROUP BY`. A custom projection (`resetColumns()`) is never ordered by default, and `Builder::paginate()` uses the default order too, as cursor keys for cursor pagination (#240)
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)

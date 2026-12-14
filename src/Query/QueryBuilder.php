@@ -330,7 +330,9 @@ class QueryBuilder implements CompoundStatementInterface
     }
 
     /**
-     * Fetch all.
+     * Yield rows as they are fetched from PDO.
+     * With unbuffered MySQL queries, exhaust or release the generator before reusing the connection.
+     * On SQLite, rows written through the same connection during the iteration may or may not be yielded.
      *
      * Rows are locked when requested with forUpdate().
      *
@@ -348,11 +350,13 @@ class QueryBuilder implements CompoundStatementInterface
         $binds = new BindParamList();
         $statement = $this->applyLock($select->getStatement($binds, $driverInfo), $lock, $skipLocked);
 
-        yield from $this->connection->fetchAll($statement, $binds->getArrayCopy());
+        yield from $this->connection->yieldAll($statement, $binds);
     }
 
     /**
-     * Fetch all.
+     * Yield the selected column as rows are fetched from PDO.
+     * With unbuffered MySQL queries, exhaust or release the generator before reusing the connection.
+     * On SQLite, rows written through the same connection during the iteration may or may not be yielded.
      *
      * Rows are locked when requested with forUpdate().
      *
@@ -371,7 +375,7 @@ class QueryBuilder implements CompoundStatementInterface
         $binds = new BindParamList();
         $statement = $this->applyLock($select->getStatement($binds, $driverInfo), $lock, $skipLocked);
 
-        yield from $this->connection->fetchColumn($statement, $binds->getArrayCopy(), $column);
+        yield from $this->connection->yieldColumn($statement, $binds, $column);
     }
 
     /**
