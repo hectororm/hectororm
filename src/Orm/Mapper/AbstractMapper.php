@@ -608,15 +608,7 @@ abstract class AbstractMapper implements Mapper
             return;
         }
 
-        $hectorData = $this->reflection->getHectorData($entity);
-        $pivot = $hectorData->getPivot();
-
-        // Not yet a pivot
-        if (null === $pivot) {
-            $hectorData->setPivot($pivot = new PivotData($pivotKeys));
-        }
-
-        $pivot->setData($pivotData);
+        $this->reflection->getHectorData($entity)->setPivot(new PivotData($pivotKeys, loadedData: $pivotData));
     }
 
     /**

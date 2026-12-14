@@ -22,6 +22,7 @@ class PivotData
     public function __construct(
         private array $keys = [],
         private array $data = [],
+        private array $loadedData = [],
     ) {
     }
 
@@ -42,6 +43,16 @@ class PivotData
      */
     public function getData(): array
     {
+        return array_replace($this->loadedData, $this->data);
+    }
+
+    /**
+     * Only explicitly supplied values may be written to a link.
+     *
+     * @internal
+     */
+    public function getExplicitData(): array
+    {
         return $this->data;
     }
 
@@ -54,6 +65,7 @@ class PivotData
     public function setData(array $data, bool $replace = true): void
     {
         if (true === $replace) {
+            $this->loadedData = [];
             $this->data = $data;
             return;
         }

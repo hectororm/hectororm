@@ -129,10 +129,18 @@ class MorphToManyTest extends TestCase
     public function testAttachmentIsNotMistakenForALinkOfAnotherType(): void
     {
         // The pivot already links tag 2 to the article sharing the identifier of this video.
+        $tag = MArticle::find(2)->tags[0];
+        $this->assertEquals(
+            ['tag_id' => 2, 'taggable_type' => 'article', 'taggable_id' => 2],
+            $tag->getPivot()->getKeys(),
+        );
+        $this->assertEquals(['weight' => 50], $tag->getPivot()->getData());
+
         $video = MVideo::find(2);
-        $video->tags[] = MTag::find(2);
+        $video->tags[] = $tag;
         $video->save();
 
+        $this->assertSame(0, $this->weight(2, 'video', 2));
         $this->assertContains('2/video/2', $this->pivotRows());
         $this->assertContains('2/article/2', $this->pivotRows());
         $this->assertSame([2], $this->ids(MVideo::find(2)->tags));

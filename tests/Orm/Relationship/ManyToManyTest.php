@@ -234,6 +234,8 @@ class ManyToManyTest extends AbstractTestCase
             $loadedActor = $film1->getActors()->first();
             $this->assertNotNull($loadedActor);
             $this->assertNotNull($loadedActor->getPivot());
+            $this->assertArrayHasKey('last_update', $loadedActor->getPivot()->getData());
+            $loadedActor->getPivot()->setData([]);
             $this->assertSame([], $loadedActor->getPivot()->getData());
 
             $count = $connection->fetchColumn(

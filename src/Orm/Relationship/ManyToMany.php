@@ -17,7 +17,6 @@ namespace Hector\Orm\Relationship;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\PivotData;
-use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Entity\Related;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Exception\RelationException;
@@ -202,13 +201,14 @@ class ManyToMany extends Relationship
                 $aliasPivot
             );
 
-            // Add pivot columns
-            foreach ($this->getPivotTargetColumns() as $pivotColumnName) {
-                $pivotColumn = $pivotTable->getColumn($pivotColumnName);
-
+            $keyColumns = array_flip([...$this->pivotTargetColumns, ...$this->pivotSourceColumns])
+                + $this->pivotDiscriminator;
+            foreach ($pivotTable->getColumns() as $pivotColumn) {
+                $name = $pivotColumn->getName();
+                $prefix = isset($keyColumns[$name]) ? PivotData::PIVOT_KEY_PREFIX : PivotData::PIVOT_DATA_PREFIX;
                 $builder->withPivotColumn(
                     new Quoted($pivotColumn->getName(tableAlias: $aliasPivot)),
-                    PivotData::PIVOT_KEY_PREFIX . $pivotColumn->getName()
+                    $prefix . $name
                 );
             }
         } catch (SchemaException $exception) {
@@ -343,21 +343,21 @@ class ManyToMany extends Relationship
 
         /** @var Entity $foreign */
         foreach ($foreigners as $foreign) {
-            $foreignReflection = ReflectionEntity::get($foreign::class);
-            $pivot = $foreignReflection->getHectorData($foreign)->getPivot();
+            $pivot = $foreign->getPivot();
 
             // Not a pivot
             if (null === $pivot) {
                 continue;
             }
 
-            $pivotKeys = array_values($pivot->getKeys());
+            $pivotKeys = $pivot->getKeys();
+            $ownerKeys = array_map(fn(string $column) => $pivotKeys[$column], $this->pivotTargetColumns);
 
             foreach ($entities as $entity) {
                 /** @var Related $entityRelated */
                 $entityRelated = $entity['entity']->getRelated();
 
-                if (false === self::keysMatch($entity['columns'], $pivotKeys)) {
+                if (false === self::keysMatch($entity['columns'], $ownerKeys)) {
                     continue;
                 }
 
@@ -401,17 +401,18 @@ class ManyToMany extends Relationship
         /** @var Entity $foreignEntity */
         foreach ($foreign as $foreignEntity) {
             $pivotKeys = $this->getPivotData($entity, $foreignEntity);
-            $pivotExtra = $foreignEntity->getPivot()?->getData() ?? [];
+            $pivotExtra = $foreignEntity->getPivot()?->getExplicitData() ?? [];
 
             if ([] !== $pivotExtra) {
                 // Only exact, non-key column names are safe: integer keys are query builder assignments.
-                $extraColumns ??= array_diff_key(
-                    array_flip($this->resolvePivotTable($this->pivotTable)->getColumnsName()),
-                    $pivotKeys,
-                );
-                $pivotExtra = array_intersect_key(
-                    array_filter($pivotExtra, 'is_string', ARRAY_FILTER_USE_KEY),
-                    $extraColumns,
+                $pivotTable ??= $this->resolvePivotTable($this->pivotTable);
+                $pivotExtra = array_filter(
+                    $pivotExtra,
+                    static fn($name): bool => is_string($name)
+                        && !array_key_exists($name, $pivotKeys)
+                        && $pivotTable->hasColumn($name)
+                        && false === $pivotTable->getColumn($name)->isGenerated(),
+                    ARRAY_FILTER_USE_KEY,
                 );
             }
 

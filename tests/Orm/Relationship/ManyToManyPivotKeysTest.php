@@ -44,7 +44,8 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->connection->execute('CREATE TABLE pivot_role (id INTEGER PRIMARY KEY, name TEXT)');
         $this->connection->execute(
             'CREATE TABLE pivot_user_role (user_id INTEGER REFERENCES pivot_user(id), '
-            . 'role_id INTEGER REFERENCES pivot_role(id), note TEXT, "1" INTEGER, PRIMARY KEY (user_id, role_id))',
+            . 'role_id INTEGER REFERENCES pivot_role(id), note TEXT, "1" INTEGER, weight INTEGER DEFAULT 0, '
+            . 'note_length INTEGER GENERATED ALWAYS AS (length(note)), PRIMARY KEY (user_id, role_id))',
         );
         $this->connection->execute("INSERT INTO pivot_user VALUES (1, 'u1'), (2, 'u2')");
         $this->connection->execute("INSERT INTO pivot_role VALUES (1, 'r1'), (2, 'r2'), (3, 'r3')");
@@ -84,11 +85,11 @@ class ManyToManyPivotKeysTest extends TestCase
         $first = $users[0]->roles[0]->getPivot();
         $second = $users[1]->roles[0]->getPivot();
         $this->assertEquals(
-            [['user_id' => 1, 'role_id' => 3], ['note' => 'old', 1 => 10]],
+            [['user_id' => 1, 'role_id' => 3], ['note' => 'old', 1 => 10, 'weight' => 0, 'note_length' => 3]],
             [$first->getKeys(), $first->getData()],
         );
         $this->assertEquals(
-            [['user_id' => 2, 'role_id' => 3], ['note' => 'other', 1 => 20]],
+            [['user_id' => 2, 'role_id' => 3], ['note' => 'other', 1 => 20, 'weight' => 0, 'note_length' => 5]],
             [$second->getKeys(), $second->getData()],
         );
     }
@@ -103,6 +104,22 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->assertSame('concurrent', $this->rows()[0]['note']);
     }
 
+    public function testMergedPivotDataOnlyWritesSuppliedColumns(): void
+    {
+        $user = PivotKeyUser::find(1);
+        $pivot = $user->roles[0]->getPivot();
+        $pivot->setData(['weight' => 7], replace: false);
+        $this->assertSame('old', $pivot->getData()['note']);
+
+        $this->connection->execute("UPDATE pivot_user_role SET note = 'concurrent' WHERE user_id = 1");
+        $user->save();
+
+        $this->assertEquals(
+            ['note' => 'concurrent', 'weight' => 7],
+            $this->connection->fetchOne('SELECT note, weight FROM pivot_user_role WHERE user_id = 1'),
+        );
+    }
+
     public static function pivotDataProvider(): iterable
     {
         yield 'source key with extra' => [['user_id' => 2, 'note' => 'new'], true];
@@ -110,6 +127,7 @@ class ManyToManyPivotKeysTest extends TestCase
         yield 'both keys with extra' => [['user_id' => 2, 'role_id' => 2, 'note' => 'new'], true];
         yield 'uppercase key with extra' => [['USER_ID' => 2, 'note' => 'new'], true];
         yield 'numeric tuple matching a column name' => [[1 => ['user_id', 2], 'note' => 'new'], true];
+        yield 'generated column with extra' => [['note_length' => 42, 'note' => 'new'], true];
         yield 'keys only' => [['user_id' => 2, 'role_id' => 2], false];
     }
 
