@@ -18,6 +18,7 @@ use Hector\DataTypes\ExpectedType;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Exception\MapperException;
 use Hector\Orm\Exception\OrmException;
+use ReflectionMethod;
 use ReflectionNamedType;
 use ValueError;
 
@@ -75,10 +76,14 @@ class GenericMapper extends AbstractMapper
      */
     public function getEntityAlteration(Entity $entity, ?array $columns = null): array
     {
-        $columns ??= $this->reflection->getTable()->getColumnsName();
+        // A custom collector can map columns without same-named properties.
+        if (self::class !== (new ReflectionMethod($this, 'collectEntity'))->getDeclaringClass()->getName()) {
+            return parent::getEntityAlteration($entity, $columns);
+        }
 
-        // A custom mapper can collect a column from a differently named property.
-        $columns = array_intersect($columns, array_keys($this->collectEntity($entity)));
+        $columns ??= $this->reflection->getTable()->getColumnsName();
+        $class = $this->reflection->getClass();
+        $columns = array_filter($columns, static fn(string $column): bool => $class->hasProperty($column));
 
         return parent::getEntityAlteration($entity, array_values($columns));
     }
@@ -102,11 +107,6 @@ class GenericMapper extends AbstractMapper
 
                 // Entity doesn't have property
                 if (!$this->reflection->getClass()->hasProperty($column)) {
-                    // Explicit requests need positional placeholders for relationship keys.
-                    if (null === $columns) {
-                        unset($data[$column]);
-                    }
-
                     continue;
                 }
 

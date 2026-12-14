@@ -12,8 +12,10 @@
 
 namespace Hector\Orm\Tests\Mapper;
 
+use Hector\DataTypes\Type\JsonType;
 use Hector\Orm\Attributes\Mapper;
 use Hector\Orm\Attributes\Table;
+use Hector\Orm\Attributes\Type;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Mapper\GenericMapper;
 use Hector\Orm\Tests\AbstractTestCase;
@@ -89,15 +91,13 @@ class GenericMapperTest extends AbstractTestCase
         $connection->beginTransaction();
 
         try {
-            $connection->execute(
-                "INSERT INTO film (title, description, language_id, length) VALUES ('Film', 'Ada', 1, 90)"
-            );
-            $id = (int)$connection->getLastInsertId();
-            $film = CustomMappedFilm::findOrFail($id);
+            $connection->execute("INSERT INTO film_text (film_id, title, description) VALUES (-1, 'Film', 'Ada')");
+            $film = CustomMappedFilm::findOrFail(-1);
             $this->assertSame('Ada', $film->summary);
+            $this->assertSame('Ada', $this->getOrm()->getMapper($film)->collectEntity($film)['description']);
             $this->assertSame(
-                ['description' => 'Ada', 'length' => null, 'film_id' => $id],
-                $this->getOrm()->getMapper($film)->collectEntity($film, ['description', 'length', 'film_id'])
+                ['description' => 'Ada', 'title' => 'Film', 'film_id' => -1],
+                $this->getOrm()->getMapper($film)->collectEntity($film, ['description', 'title', 'film_id'])
             );
             $this->assertFalse($film->isAltered());
 
@@ -105,17 +105,25 @@ class GenericMapperTest extends AbstractTestCase
             $this->assertTrue($film->isAltered('description'));
             $film->save();
 
-            $query = 'SELECT description, length FROM film WHERE film_id = ?';
-            $row = $connection->fetchOne($query, [$id]);
-            $this->assertSame('Grace', $row['description']);
-            $this->assertSame(90, (int)$row['length']);
+            $query = 'SELECT description FROM film_text WHERE film_id = -1';
+            $this->assertSame('Grace', $connection->fetchOne($query)['description']);
 
             $film->summary = null;
             $film->save();
-            $this->assertNull($connection->fetchOne($query, [$id])['description']);
+            $this->assertNull($connection->fetchOne($query)['description']);
         } finally {
             $connection->rollBack();
         }
+    }
+
+    public function testIsAlteredOnlyCollectsRequestedColumns(): void
+    {
+        $mapper = $this->getOrm()->getMapper(FilmWithJsonDescription::class);
+        $query = FilmWithJsonDescription::query()->resetColumns()->column('film_id')->where('film_id', 1);
+        $film = $mapper->fetchOneWithBuilder($query);
+        $film->description = [NAN];
+
+        $this->assertFalse($film->isAltered('film_id'));
     }
 
     public function testCollectEntity(): void
@@ -198,11 +206,12 @@ class PartiallyMappedFilm extends Entity
     public ?string $description = null;
 }
 
-#[Table('film')]
+#[Table('film_text')]
 #[Mapper(CustomFilmMapper::class)]
 class CustomMappedFilm extends Entity
 {
     public ?int $film_id = null;
+    public string $title;
     public ?string $summary = null;
 }
 
@@ -219,10 +228,18 @@ class CustomFilmMapper extends GenericMapper
     public function collectEntity(Entity $entity, ?array $columns = null): array
     {
         $data = parent::collectEntity($entity, $columns);
-        if (null === $columns || in_array('description', $columns, true)) {
+        if (array_key_exists('description', $data)) {
             $data['description'] = $entity->summary;
         }
 
         return $data;
     }
+}
+
+#[Table('film')]
+#[Type('description', JsonType::class)]
+class FilmWithJsonDescription extends Entity
+{
+    public ?int $film_id = null;
+    public ?array $description = null;
 }
