@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
+- Preserve the first letter of the default table name for entities in the global namespace (#242)
 
 ## [1.7.0] - 2026-12-13
 
