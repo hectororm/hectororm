@@ -22,6 +22,7 @@ use Hector\Query\Statement\AssignmentValueInterface;
 use Hector\Query\Statement\Encapsulated;
 use Hector\Query\StatementInterface;
 use InvalidArgumentException;
+use ReflectionFunction;
 
 abstract class AbstractComponent implements StatementInterface
 {
@@ -64,10 +65,8 @@ abstract class AbstractComponent implements StatementInterface
 
         // Callable statement
         if ($statement instanceof Closure) {
-            $result = $statement->call(
-                $this->builder ?? $this,
-                ...($args = $this->getClosureArgs()),
-            );
+            $args = $this->getClosureArgs();
+            $result = $this->invokeClosure($statement, $this->builder ?? $this, $args);
 
             $str = '';
 
@@ -121,7 +120,7 @@ abstract class AbstractComponent implements StatementInterface
 
         // Callable statement value
         if ($value instanceof Closure) {
-            return $this->getSubStatementValue($value->call($this), $bindParams, $driverInfo);
+            return $this->getSubStatementValue($this->invokeClosure($value, $this), $bindParams, $driverInfo);
         }
 
         // Array statement value
@@ -142,6 +141,15 @@ abstract class AbstractComponent implements StatementInterface
         }
 
         return ':' . $bindParams->add($value)->getName();
+    }
+
+    private function invokeClosure(Closure $closure, object $scope, array $args = []): mixed
+    {
+        if ((new ReflectionFunction($closure))->isStatic()) {
+            return $closure(...$args);
+        }
+
+        return $closure->call($scope, ...$args);
     }
 
     /**
