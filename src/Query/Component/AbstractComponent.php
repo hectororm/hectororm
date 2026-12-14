@@ -79,7 +79,8 @@ abstract class AbstractComponent implements StatementInterface
                 }
             }
 
-            if (null !== $result) {
+            // A fluent arrow function can return the condition group already rendered above.
+            if (null !== $result && !in_array($result, $args, true)) {
                 $str .= $result;
             }
 
