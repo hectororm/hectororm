@@ -76,7 +76,7 @@ class InsertTest extends TestCase
     {
         $insert = new Insert();
         $insert->from('invoice');
-        $insert->assign('metadata', fn() => ['po' => 'X']);
+        $insert->assign('metadata', fn(): array => ['po' => 'X']);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('An iterable cannot be used as an assignment value');

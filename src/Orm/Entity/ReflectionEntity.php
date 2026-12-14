@@ -313,7 +313,7 @@ class ReflectionEntity
 
         // Deduct table name with class name
         if (null === $tableAttribute) {
-            $tableName = substr($this->entity, strrpos($this->entity, '\\') + 1);
+            $tableName = $this->getClass()->getShortName();
             if (false !== ($dotPos = strrpos($tableName, '.'))) {
                 $tableName = substr($tableName, 0, $dotPos);
             }
