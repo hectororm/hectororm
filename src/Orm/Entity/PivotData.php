@@ -19,9 +19,8 @@ class PivotData
     public const PIVOT_KEY_PREFIX = 'PIVOT_KEY_';
     public const PIVOT_DATA_PREFIX = 'PIVOT_DATA_';
 
-    // Declared with a default: payloads serialized before these properties existed do not initialize them.
+    // Declared with a default: payloads serialized before this property existed do not initialize it.
     private array $loadedData = [];
-    private ?string $table = null;
 
     public function __construct(
         private array $keys = [],
@@ -40,24 +39,6 @@ class PivotData
         $pivot->loadedData = $data;
 
         return $pivot;
-    }
-
-    /**
-     * Pivot table the link was read from, null when unknown: it tells whether the pivot describes a given link.
-     *
-     * @internal
-     */
-    public function getTable(): ?string
-    {
-        return $this->table;
-    }
-
-    /**
-     * @internal
-     */
-    public function setTable(?string $table): void
-    {
-        $this->table = $table;
     }
 
     /**

@@ -129,50 +129,37 @@ class MorphToManyTest extends TestCase
     public function testAttachmentIsNotMistakenForALinkOfAnotherType(): void
     {
         // The pivot already links tag 2 to the article sharing the identifier of this video.
+        $video = MVideo::find(2);
+        $video->tags[] = MTag::find(2);
+        $video->save();
+
+        $this->assertContains('2/video/2', $this->pivotRows());
+        $this->assertContains('2/article/2', $this->pivotRows());
+        $this->assertSame([2], $this->ids(MVideo::find(2)->tags));
+    }
+
+    public function testReattachedTagKeepsInMemoryThePivotItWasLoadedThrough(): void
+    {
+        // Tag 2 is loaded through the article sharing the identifier of the video it is attached to.
         $tag = MArticle::find(2)->tags[0];
+        $video = MVideo::find(2);
+        $video->tags[] = $tag;
+        $video->save();
+
+        // An entity carries a single pivot: until the relation is reloaded, the one of its previous link.
+        $this->assertSame($tag, $video->tags[0]);
         $this->assertEquals(
             ['tag_id' => 2, 'taggable_type' => 'article', 'taggable_id' => 2],
             $tag->getPivot()->getKeys(),
         );
         $this->assertEquals(['weight' => 50], $tag->getPivot()->getData());
 
-        $video = MVideo::find(2);
-        $video->tags[] = $tag;
-        $video->save();
-
-        // The cached relation describes the new link, the attached instance still describes the article's one.
-        $this->assertCount(1, $video->tags);
-        $pivot = $video->tags[0]->getPivot();
-        $this->assertEquals(['tag_id' => 2, 'taggable_type' => 'video', 'taggable_id' => 2], $pivot->getKeys());
-        $this->assertEquals(['weight' => 0], $pivot->getData());
-        $this->assertSame('article', $tag->getPivot()->getKeys()['taggable_type']);
-        $this->assertEquals(['weight' => 50], $tag->getPivot()->getData());
-
+        // The new link holds its own values: nothing is copied from the previous one.
         $this->assertSame(0, $this->weight(2, 'video', 2));
-        $this->assertContains('2/video/2', $this->pivotRows());
-        $this->assertContains('2/article/2', $this->pivotRows());
-        $this->assertSame([2], $this->ids(MVideo::find(2)->tags));
-    }
-
-    public function testHeldCollectionKeepsTrackingChangesAfterAReattachment(): void
-    {
-        $tag = MArticle::find(2)->tags[0];
-        $video = MVideo::find(2);
-        $tags = $video->tags;
-        $tags[] = $tag;
-        $video->save();
-
-        $this->assertSame($tags, $video->tags);
-        $this->assertSame('video', $tags[0]->getPivot()->getKeys()['taggable_type']);
-        $this->assertSame('article', $tag->getPivot()->getKeys()['taggable_type']);
-
-        $tags[] = MTag::find(4);
-        $video->save();
-
-        $this->assertSame($tags, $video->tags);
-        $this->assertSame([2, 4], $this->ids($tags));
-        $this->assertSame([2, 4], $this->ids(MVideo::find(2)->tags));
-        $this->assertSame([2], $this->ids(MArticle::find(2)->tags));
+        $this->assertSame(50, $this->weight(2, 'article', 2));
+        $reloaded = MVideo::find(2)->tags[0]->getPivot();
+        $this->assertEquals(['tag_id' => 2, 'taggable_type' => 'video', 'taggable_id' => 2], $reloaded->getKeys());
+        $this->assertEquals(['weight' => 0], $reloaded->getData());
     }
 
     public function testNewEntityIsLinkedWithTheDiscriminator(): void

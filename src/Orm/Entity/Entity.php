@@ -70,6 +70,9 @@ abstract class Entity
     /**
      * Get pivot.
      *
+     * The pivot is the one of the many-to-many link the entity was loaded through: attaching the entity
+     * to another owner does not change it, the new link is exposed once that relation is loaded again.
+     *
      * @return PivotData|null
      * @throws OrmException
      */

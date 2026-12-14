@@ -55,10 +55,10 @@ class Builder extends QueryBuilder
     /** @var array<string,mixed> Relations to eager‑load. */
     public array $with = [];
     /**
-     * @var string|null Pivot table the pivot columns are read from.
+     * @var string|null Alias of the pivot table joined by a many-to-many relationship.
      * @internal
      */
-    public ?string $pivotTable = null;
+    public ?string $pivotAlias = null;
     /** @var array<string,StatementInterface|string> Columns of a single pivot row, by alias. */
     private array $pivotRowColumns = [];
 

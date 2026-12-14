@@ -16,17 +16,15 @@ namespace Hector\Orm\Tests\Relationship;
 
 use Closure;
 use Hector\Connection\Connection;
-use Hector\Connection\Log\LogEntry;
-use Hector\Connection\Log\Logger;
 use Hector\Orm\Attributes as OrmAttribute;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\MagicEntity;
-use Hector\Orm\Entity\PivotData;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Orm;
 use Hector\Orm\Query\Builder;
 use Hector\Orm\Relationship\ManyToMany;
+use Hector\Query\Statement\Quoted;
 use Hector\Schema\Generator\Sqlite;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -46,7 +44,7 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->previousReflections = $reflections->getValue();
         $reflections->setValue(null, []);
 
-        $this->connection = new Connection('sqlite::memory:', logger: new Logger());
+        $this->connection = new Connection('sqlite::memory:');
         $this->connection->execute('PRAGMA foreign_keys = ON');
         $this->connection->execute('CREATE TABLE pivot_user (id INTEGER PRIMARY KEY, name TEXT)');
         $this->connection->execute('CREATE TABLE pivot_role (id INTEGER PRIMARY KEY, name TEXT)');
@@ -102,17 +100,6 @@ class ManyToManyPivotKeysTest extends TestCase
         );
     }
 
-    public function testLoadedPivotRecordsItsTable(): void
-    {
-        $table = Orm::get()->getSchemaContainer()->getTable('pivot_user_role')->getFullName();
-        $builder = PivotKeyUser::find(1)->getRelated()->getBuilder('roles');
-
-        $this->assertSame($table, PivotKeyUser::find(1)->roles[0]->getPivot()->getTable());
-        $this->assertSame($table, PivotKeyUser::query()->with(['roles'])->find(1)->roles[0]->getPivot()->getTable());
-        $this->assertSame($table, $builder->all()[0]->getPivot()->getTable());
-        $this->assertSame($table, $builder->get()->getPivot()->getTable());
-    }
-
     public function testMissingOwnerMappingIsRejected(): void
     {
         $this->connection->execute('UPDATE pivot_user_role SET user_id = 2, role_id = 1 WHERE user_id = 1');
@@ -148,6 +135,38 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->assertSame($expected, $this->ids($relationship->getBuilder(PivotKeyUser::find(1))->all()));
     }
 
+    public static function scopedLoadingProvider(): iterable
+    {
+        yield 'builder' => [static fn(): iterable => PivotKeyUser::find(1)->getRelated()->getBuilder('scoped')->all()];
+        yield 'lazy' => [static fn(): iterable => PivotKeyUser::find(1)->scoped];
+        yield 'eager' => [static fn(): iterable => PivotKeyUser::query()->with(['scoped'])->find(1)->scoped];
+    }
+
+    /**
+     * @dataProvider scopedLoadingProvider
+     */
+    public function testOwnerIsMatchedOnThePivotJoinOfTheRelationship(Closure $load): void
+    {
+        // The query of the roles already joins the pivot table, before the relationship adds its own join.
+        $this->connection->execute("INSERT INTO pivot_user_role (user_id, role_id, note) VALUES (1, 3, 'mine')");
+        Orm::get()->getMapper(PivotKeyUser::class)->getRelationships()->belongsToMany(
+            PivotKeyScopedRole::class,
+            'scoped',
+            'pivot_user_role',
+            ['id' => 'user_id'],
+            ['role_id' => 'id'],
+        );
+
+        $pivots = [];
+        foreach ($load() as $role) {
+            $pivots[] = [(int)$role->getPivot()->getKeys()['user_id'], $role->getPivot()->getData()['note']];
+        }
+        sort($pivots);
+
+        // Role 3 is returned once per owner joined by its query, always with the pivot of user 1.
+        $this->assertSame([[1, 'mine'], [1, 'mine'], [1, 'old']], $pivots);
+    }
+
     public function testOwnerKeyIsNotResolvedAgainstTheTarget(): void
     {
         $this->alterSchema('ALTER TABLE pivot_role ADD COLUMN user_id INTEGER DEFAULT 2');
@@ -157,70 +176,42 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->assertSame('r1', $roles[0]->name);
     }
 
-    public function testReattachedRoleDoesNotExposeThePreviousLink(): void
+    public function testReattachedRoleKeepsInMemoryThePivotItWasLoadedThrough(): void
     {
         $role = PivotKeyUser::find(2)->roles[0];
         $user = PivotKeyUser::find(1);
         $user->roles[] = $role;
         $user->save();
 
-        $pivots = [];
-        foreach ($user->roles as $loaded) {
-            $pivots[] = $loaded->getPivot()->getKeys() + ['note' => $loaded->getPivot()->getData()['note']];
-        }
-        $this->assertEquals(
+        // An entity carries a single pivot: until the relation is reloaded, the one of its previous link.
+        $this->assertSame($role, $user->roles[1]);
+        $this->assertEquals(['user_id' => 2, 'role_id' => 3], $role->getPivot()->getKeys());
+        $this->assertSame('other', $role->getPivot()->getData()['note']);
+
+        // The new link holds its own values: nothing is copied from the previous one.
+        $this->assertSame(
             [
                 ['user_id' => 1, 'role_id' => 1, 'note' => 'old'],
                 ['user_id' => 1, 'role_id' => 3, 'note' => null],
+                ['user_id' => 2, 'role_id' => 3, 'note' => 'other'],
             ],
-            $pivots,
+            $this->rows(),
         );
-        $this->assertEquals(['user_id' => 2, 'role_id' => 3], $role->getPivot()->getKeys());
-        $this->assertSame('other', $role->getPivot()->getData()['note']);
+        $reloaded = PivotKeyUser::find(1)->roles[1]->getPivot();
+        $this->assertEquals(['user_id' => 1, 'role_id' => 3], $reloaded->getKeys());
+        $this->assertNull($reloaded->getData()['note']);
     }
 
-    public function testSaveOfUnchangedLinksKeepsTheLoadedRelation(): void
+    public function testHeldCollectionKeepsTrackingChangesAcrossSaves(): void
     {
         $user = PivotKeyUser::find(1);
         $roles = $user->roles;
-        $roles[0]->getPivot()->setData(['note' => 'new']);
-        $queries = $this->queries(fn() => $user->save());
-
-        // As before: refresh of the role, lookup and update of the link, refresh of the user.
-        $this->assertSame($roles, $user->roles);
-        $this->assertCount(4, $queries);
-        $this->assertSame([], preg_grep('/ JOIN /', $queries));
-    }
-
-    public function testPivotOfUnknownOriginIsLeftUntouched(): void
-    {
-        $user = PivotKeyUser::find(1);
-        $role = $user->roles[0];
-        // As unserialized from a payload of a version that did not record the pivot table.
-        ReflectionEntity::get(PivotKeyRole::class)->getHectorData($role)->setPivot(new PivotData(['user_id' => 1]));
-
-        $this->assertSame([], preg_grep('/ JOIN /', $this->queries(fn() => $user->save())));
-        $this->assertSame($role, $user->roles[0]);
-    }
-
-    public function testHeldCollectionKeepsTrackingChangesAfterAReattachment(): void
-    {
-        $user = PivotKeyUser::find(1);
-        $roles = $user->roles;
-        $role = PivotKeyUser::find(2)->roles[0];
-        $roles[] = $role;
-        $queries = $this->queries(fn() => $user->save());
-
-        // Only the entry carrying the pivot of another link is replaced, by the single query added to the save.
-        $this->assertCount(7, $queries);
-        $this->assertCount(1, preg_grep('/ JOIN /', $queries));
-        $this->assertSame($roles, $user->roles);
-        $this->assertSame([1, 3], $this->ids($roles));
-        $this->assertEquals(['user_id' => 1, 'role_id' => 3], $roles[1]->getPivot()->getKeys());
-        $this->assertEquals(['user_id' => 2, 'role_id' => 3], $role->getPivot()->getKeys());
+        $roles[] = PivotKeyUser::find(2)->roles[0];
+        $user->save();
 
         $roles[] = PivotKeyRole::find(2);
-        $this->assertSame([], preg_grep('/ JOIN /', $this->queries(fn() => $user->save())));
+        $user->save();
+
         $this->assertSame($roles, $user->roles);
         $this->assertSame([1, 3, 2], $this->ids($roles));
         $this->assertSame([1, 2, 3], $this->roleIds(1));
@@ -242,62 +233,6 @@ class ManyToManyPivotKeysTest extends TestCase
         $user->save();
         $this->assertSame([2, 3], $this->roleIds(1));
         $this->assertSame([2, 3], $this->ids($roles));
-    }
-
-    public function testNewOwnerExposesItsOwnLinkOfAReattachedRole(): void
-    {
-        $role = PivotKeyUser::find(2)->roles[0];
-        $user = new PivotKeyUser();
-        $user->id = 3;
-        $user->roles = new Collection([$role]);
-        $user->save();
-
-        $pivot = $user->roles[0]->getPivot();
-        $this->assertEquals(['user_id' => 3, 'role_id' => 3], $pivot->getKeys());
-        $this->assertNull($pivot->getData()['note']);
-        $this->assertEquals(['user_id' => 2, 'role_id' => 3], $role->getPivot()->getKeys());
-    }
-
-    public function testExplicitExtrasOfAReattachedPivotAreWrittenToTheNewLink(): void
-    {
-        $role = PivotKeyUser::find(2)->roles[0];
-        $role->getPivot()->setData(['weight' => 7], replace: false);
-        $user = PivotKeyUser::find(1);
-        $user->roles[] = $role;
-        $user->save();
-
-        $pivot = $user->roles[1]->getPivot();
-        $this->assertEquals(['user_id' => 1, 'role_id' => 3], $pivot->getKeys());
-        $this->assertNull($pivot->getData()['note']);
-        $this->assertEquals(7, $pivot->getData()['weight']);
-        $this->assertSame(7, (int)$this->connection->fetchOne(
-            'SELECT weight FROM pivot_user_role WHERE user_id = 1 AND role_id = 3',
-        )['weight']);
-    }
-
-    public static function otherPivotProvider(): iterable
-    {
-        yield 'same key columns' => ['user_id', 'role_id'];
-        yield 'other key columns' => ['member_id', 'granted_role_id'];
-    }
-
-    /**
-     * @dataProvider otherPivotProvider
-     */
-    public function testPivotLoadedFromAnotherTableIsNotReused(string $ownerColumn, string $roleColumn): void
-    {
-        $grants = $this->grants($ownerColumn, $roleColumn);
-        $user = PivotKeyUser::find(1);
-        $role = $user->roles[0];
-        $user->grants[] = $role;
-        $user->save();
-
-        $pivot = $user->grants[0]->getPivot();
-        $this->assertEquals([$ownerColumn => 1, $roleColumn => 1], $pivot->getKeys());
-        $this->assertEquals(['note' => 'granted'], $pivot->getData());
-        $this->assertSame('old', $role->getPivot()->getData()['note']);
-        $this->assertSame($role, $user->roles[0]);
-        $this->assertCount(1, $grants->getBuilder($user)->all());
     }
 
     public static function collapsedRowsProvider(): iterable
@@ -324,8 +259,16 @@ class ManyToManyPivotKeysTest extends TestCase
      */
     public function testRowsStandingForSeveralLinksOnlyExposeTheOwnerKey(Closure $builder): void
     {
-        $grants = $this->grants('user_id', 'role_id');
+        // Without a unique key, several links may share the same pair.
+        $this->alterSchema('CREATE TABLE pivot_user_grant (user_id INTEGER, role_id INTEGER, note TEXT)');
         $this->connection->execute("INSERT INTO pivot_user_grant VALUES (1, 1, 'first'), (1, 1, 'second')");
+        $grants = Orm::get()->getMapper(PivotKeyUser::class)->getRelationships()->belongsToMany(
+            PivotKeyRole::class,
+            'grants',
+            'pivot_user_grant',
+            ['id' => 'user_id'],
+            ['role_id' => 'id'],
+        );
         $user = PivotKeyUser::find(1);
         $this->assertCount(2, $grants->getBuilder($user)->all());
 
@@ -333,18 +276,6 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->assertCount(1, $roles);
         $this->assertEquals(['user_id' => 1], $roles[0]->getPivot()->getKeys());
         $this->assertSame([], $roles[0]->getPivot()->getData());
-    }
-
-    public function testSaveOfAGroupedRelationDoesNotReload(): void
-    {
-        $this->grants('user_id', 'role_id')->groupBy('main.id');
-        $this->connection->execute("INSERT INTO pivot_user_grant VALUES (1, 1, 'first'), (1, 1, 'second')");
-        $user = PivotKeyUser::find(1);
-        $grants = $user->grants;
-        $this->assertCount(1, $grants);
-
-        $this->assertSame([], preg_grep('/ JOIN /', $this->queries(fn() => $user->save())));
-        $this->assertSame($grants, $user->grants);
     }
 
     public function testTargetColumnNamedLikeAPivotAliasKeepsItsValue(): void
@@ -355,6 +286,8 @@ class ManyToManyPivotKeysTest extends TestCase
         $role = PivotKeyUser::find(1)->roles[0];
         $this->assertEquals(80, $role->PIVOT_DATA_note);
         $this->assertEquals(['user_id' => 1, 'role_id' => 1], $role->getPivot()->getKeys());
+        // As before, a column with a pivot prefix is read as pivot data, whatever its table.
+        $this->assertEquals(80, $role->getPivot()->getData()['note']);
     }
 
     public function testTargetColumnOnlySharingAPivotPrefixIsHydrated(): void
@@ -470,40 +403,6 @@ class ManyToManyPivotKeysTest extends TestCase
         );
     }
 
-    private function grants(string $ownerColumn, string $roleColumn): ManyToMany
-    {
-        $this->alterSchema(sprintf(
-            "CREATE TABLE pivot_user_grant (%s INTEGER, %s INTEGER, note TEXT DEFAULT 'granted')",
-            $ownerColumn,
-            $roleColumn,
-        ));
-
-        return Orm::get()->getMapper(PivotKeyUser::class)->getRelationships()->belongsToMany(
-            PivotKeyRole::class,
-            'grants',
-            'pivot_user_grant',
-            ['id' => $ownerColumn],
-            [$roleColumn => 'id'],
-        );
-    }
-
-    /**
-     * Statements run by a callback: those reading through a pivot table contain a join.
-     *
-     * @return string[]
-     */
-    private function queries(callable $callback): array
-    {
-        $logger = $this->connection->getLogger();
-        $offset = count($logger);
-        $callback();
-
-        return array_map(
-            static fn(LogEntry $entry): string => $entry->getStatement(),
-            array_slice($logger->getLogs(), $offset),
-        );
-    }
-
     private function ids(iterable $entities): array
     {
         $ids = [];
@@ -578,5 +477,14 @@ class PivotKeyUnaliasedManyToMany extends ManyToMany
         return PivotKeyRole::query()
             ->innerJoin('pivot_user_role', 'pivot_user_role.role_id = main.id')
             ->orderBy('main.id');
+    }
+}
+
+#[OrmAttribute\Table('pivot_role')]
+class PivotKeyScopedRole extends MagicEntity
+{
+    public static function query(): Builder
+    {
+        return parent::query()->innerJoin(new Quoted('main.pivot_user_role'), 'scope.role_id = main.id', 'scope');
     }
 }

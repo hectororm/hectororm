@@ -17,6 +17,7 @@ namespace Hector\Orm\Relationship;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\PivotData;
+use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Entity\Related;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Exception\RelationException;
@@ -181,7 +182,7 @@ class ManyToMany extends Relationship
         $builder = parent::newBuilder();
         $pivotTable = $this->resolvePivotTable($this->pivotTable);
         $aliasPivot = 'p' . ++Orm::$alias;
-        $builder->pivotTable = $pivotTable->getFullName();
+        $builder->pivotAlias = $aliasPivot;
 
         try {
             // Define join
@@ -312,36 +313,31 @@ class ManyToMany extends Relationship
     {
         $entities = $this->filterEntities(...$entities);
 
-        return $this->newOwnerBuilder(
-            $this->getEntityValues($this->sourceEntity, $this->getSourceColumns(), ...$entities)
-        );
-    }
+        if (empty($entities)) {
+            return $this->newBuilder();
+        }
 
-    /**
-     * New builder restricted to the pivot rows of the given source key values.
-     *
-     * @param array $ownerValues
-     *
-     * @return Builder
-     * @throws OrmException
-     */
-    private function newOwnerBuilder(array $ownerValues): Builder
-    {
+        $entityValues = $this->getEntityValues($this->sourceEntity, $this->getSourceColumns(), ...$entities);
+
+        // No source key value to filter on: returning an unfiltered builder avoids
+        // generating an invalid "IN ( )" clause.
+        if (empty($entityValues)) {
+            return $this->newBuilder();
+        }
+
         $builder = $this->newBuilder();
-
-        // No source key value to filter on: an unfiltered builder avoids an invalid "IN ( )" clause.
-        if ([] === $ownerValues) {
-            return $builder;
-        }
-
-        // Qualified with the pivot join of newBuilder(): unqualified, an owner key could match a target column.
         $columns = $this->getPivotTargetColumns();
-        $alias = $builder->join->getAlias(new Quoted($this->resolvePivotTable($this->pivotTable)->getFullName()));
-        if (false !== $alias) {
-            $columns = array_map(fn(string $name): Quoted => new Quoted($alias . '.' . $name), $columns);
+
+        // Qualified with the pivot join of this relationship: the target query may hold a column of the
+        // same name, or already join the pivot table itself.
+        if (null !== $builder->pivotAlias) {
+            $columns = array_map(
+                fn(string $name): Quoted => new Quoted($builder->pivotAlias . '.' . $name),
+                $columns,
+            );
         }
 
-        return $builder->whereIn(new Row(...$columns), $ownerValues);
+        return $builder->whereIn(new Row(...$columns), $entityValues);
     }
 
     /**
@@ -376,7 +372,8 @@ class ManyToMany extends Relationship
 
         /** @var Entity $foreign */
         foreach ($foreigners as $foreign) {
-            $pivot = $foreign->getPivot();
+            $foreignReflection = ReflectionEntity::get($foreign::class);
+            $pivot = $foreignReflection->getHectorData($foreign)->getPivot();
 
             // Not a pivot
             if (null === $pivot) {
@@ -431,29 +428,14 @@ class ManyToMany extends Relationship
         }
 
         // Check if it has new relation
-        $pivotTable = $this->resolvePivotTable($this->pivotTable);
-        $ownerKeys = array_combine(
-            $this->getPivotTargetColumns(),
-            $this->sourceEntity->getMapper()->collectEntity($entity, $this->getSourceColumns()),
-        );
-        $stale = [];
         /** @var Entity $foreignEntity */
         foreach ($foreign as $foreignEntity) {
             $pivotKeys = $this->getPivotData($entity, $foreignEntity);
-            $pivot = $foreignEntity->getPivot();
-            $pivotExtra = $pivot?->getExplicitData() ?? [];
-
-            // An entity carries a single pivot: read from another link, it would expose that link here.
-            // A pivot of unknown origin (built by hand, or serialized before its table was recorded) is kept.
-            if (
-                null !== $pivot?->getTable()
-                && false === $this->isPivotOfLink($pivot, $pivotTable, $ownerKeys, $foreignEntity)
-            ) {
-                $stale[] = $foreignEntity;
-            }
+            $pivotExtra = $foreignEntity->getPivot()?->getExplicitData() ?? [];
 
             if ([] !== $pivotExtra) {
                 // Only exact, non-key column names are safe: integer keys are query builder assignments.
+                $pivotTable ??= $this->resolvePivotTable($this->pivotTable);
                 $pivotExtra = array_filter(
                     $pivotExtra,
                     static fn($name): bool => is_string($name)
@@ -501,79 +483,6 @@ class ManyToMany extends Relationship
             $queryBuilder->delete();
         }
         $foreign->clearDetached();
-
-        $this->replaceStale($entity, $stale);
-    }
-
-    /**
-     * Whether a pivot was read from the link of an owner to an entity: same pivot table, and same value for
-     * every key column this relationship loads.
-     *
-     * @param array $ownerKeys Plain owner values by pivot column
-     *
-     * @throws OrmException
-     */
-    private function isPivotOfLink(PivotData $pivot, Table $pivotTable, array $ownerKeys, Entity $foreign): bool
-    {
-        $linkKeys = $ownerKeys;
-
-        // A row of a grouped relationship stands for several links: only its owner is known.
-        if (0 === count($this->group)) {
-            $linkKeys += $this->pivotDiscriminator + array_combine(
-                $this->getPivotSourceColumns(),
-                $this->targetEntity->getMapper()->collectEntity($foreign, $this->getTargetColumns()),
-            );
-        }
-
-        $loadedKeys = $pivot->getKeys();
-
-        return $pivotTable->getFullName() === $pivot->getTable()
-            && self::keysMatch(
-                $linkKeys,
-                array_map(fn(int|string $column): mixed => $loadedKeys[$column] ?? null, array_keys($linkKeys)),
-            );
-    }
-
-    /**
-     * Replace, in the loaded relation of an entity, the instances carrying the pivot of another link by
-     * instances read from the link just written. The collection and its pending changes are kept.
-     *
-     * @param Entity[] $stale
-     *
-     * @throws OrmException
-     */
-    private function replaceStale(Entity $entity, array $stale): void
-    {
-        if ([] === $stale || false === $entity->getRelated()->isset($this->name)) {
-            return;
-        }
-
-        $ownerValues = $this->getEntityValues($this->sourceEntity, $this->getSourceColumns(), $entity);
-        $fresh = $this->newOwnerBuilder($ownerValues)->whereIn(
-            new Row(...array_map(
-                fn(string $name): Quoted => new Quoted(Builder::FROM_ALIAS . '.' . $name),
-                $this->getTargetColumns(),
-            )),
-            $this->getEntityValues($this->targetEntity, $this->getTargetColumns(), ...$stale),
-        )->all();
-        $fresh = $this->tidyEntities($this->targetColumns, ...$fresh);
-
-        $replacements = [];
-        foreach ($this->tidyEntities($this->targetColumns, ...$stale) as $old) {
-            foreach ($fresh as $new) {
-                if (true === self::keysMatch($old['columns'], $new['columns'])) {
-                    $replacements[spl_object_id($old['entity'])] = $new['entity'];
-                }
-            }
-        }
-
-        // Restoring a snapshot swaps the entries without recording them as detached.
-        $collection = $entity->getRelated()->get($this->name);
-        [$items, $detached] = $collection->lifecycleSnapshot();
-        foreach ($items as $key => $item) {
-            $items[$key] = $replacements[spl_object_id($item)] ?? $item;
-        }
-        $collection->restoreLifecycleSnapshot([$items, $detached]);
     }
 
     /**

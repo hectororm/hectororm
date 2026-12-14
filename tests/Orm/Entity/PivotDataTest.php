@@ -21,7 +21,7 @@ class PivotDataTest extends TestCase
 {
     public function testPayloadSerializedWithoutLoadedDataIsReadable(): void
     {
-        // As serialized before the "loadedData" and "table" properties existed.
+        // As serialized before the "loadedData" property existed.
         $pivot = unserialize(
             'O:27:"' . PivotData::class . '":2:{'
             . 's:33:"' . "\0" . PivotData::class . "\0" . 'keys";a:1:{s:7:"user_id";i:1;}'
@@ -31,6 +31,5 @@ class PivotDataTest extends TestCase
         $this->assertInstanceOf(PivotData::class, $pivot);
         $this->assertSame(['user_id' => 1], $pivot->getKeys());
         $this->assertSame(['note' => 'old'], $pivot->getData());
-        $this->assertNull($pivot->getTable());
     }
 }
