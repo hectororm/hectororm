@@ -305,6 +305,18 @@ class ConditionsTest extends TestCase
         );
     }
 
+    public function testUnboundValueClosureInsideStaticConditionUsesComponentScope(): void
+    {
+        $select = new Select();
+        $select->where(static function ($where): void {
+            $where->where('active', '=', fn(): bool => $this === $where->where);
+        });
+        $binds = new BindParamList();
+
+        $this->assertSame('( active = :_h_0 )', $select->where->getStatement($binds));
+        $this->assertTrue($binds->getArrayCopy()['_h_0']->getValue());
+    }
+
     public function testConditionsWithCallback(): void
     {
         $nbCallbackCalled = 0;
