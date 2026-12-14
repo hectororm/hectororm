@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
+
 ## [1.7.0] - 2026-12-13
 
 ### Added

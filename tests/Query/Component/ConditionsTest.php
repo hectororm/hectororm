@@ -335,6 +335,19 @@ class ConditionsTest extends TestCase
         $this->assertEquals(1, $nbCallbackCalled);
     }
 
+    public function testArrowFunctionReturningItsConditions(): void
+    {
+        $select = new Select();
+        $select->where(fn($where) => $where->where('status', 'open'));
+        $binds = new BindParamList();
+
+        $this->assertSame('( status = :_h_0 )', $select->where->getStatement($binds));
+        $this->assertSame(
+            ['_h_0' => 'open'],
+            array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
+        );
+    }
+
     public function testConditionsWithValueCallback(): void
     {
         $nbCallbackCalled = 0;

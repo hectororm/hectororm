@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A condition arrow function returning its own fluent group now renders the group once (#234)
 - Static query closures now run without binding an object, preserving condition groups and their values (#232)
 
 ## [1.7.0] - 2026-12-13
