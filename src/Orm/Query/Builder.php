@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Hector\Orm\Query;
 
+use Hector\Connection\Bind\BindParamList;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Collection\LazyCollection;
 use Hector\Orm\Entity\Entity;
@@ -26,12 +27,16 @@ use Hector\Orm\Pagination\BuilderCursorPaginator;
 use Hector\Orm\Pagination\BuilderOffsetPaginator;
 use Hector\Orm\Pagination\BuilderRangePaginator;
 use Hector\Orm\Query\Component\Conditions;
+use Hector\Orm\Query\Component\DefaultOrder;
+use Hector\Orm\Query\Component\SelectOrder;
 use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\OffsetPaginationRequest;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Pagination\Request\RangePaginationRequest;
+use Hector\Query\Component\Order;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Select;
 use Hector\Query\Statement\Quoted;
 use Hector\Query\Statement\Row;
 use Hector\Query\Statement\SqlFunction;
@@ -53,6 +58,8 @@ class Builder extends QueryBuilder
     private ReflectionEntity $entityReflection;
     /** @var array<string,mixed> Relations to eager‑load. */
     public array $with = [];
+    /** Whether the select list still holds the entity columns (other columns may have been added). */
+    private bool $entityColumns = false;
 
     /**
      * EntityQuery constructor.
@@ -75,6 +82,41 @@ class Builder extends QueryBuilder
     public function getEntityClass(): string
     {
         return $this->entityClass;
+    }
+
+    protected function makeSelect(): Select
+    {
+        $select = parent::makeSelect();
+        // The components belong to the clone made by the parent, on which closures are rendered.
+        $select->order = new SelectOrder($select->order->builder);
+
+        return $select;
+    }
+
+    /**
+     * Order of a SELECT: the explicit order, else the default order of the entity, which only applies as long as
+     * the query still selects the entity columns and is not grouped.
+     *
+     * A default order already evaluated is returned as is, even empty.
+     *
+     * @internal
+     */
+    public function getSelectOrder(): Order
+    {
+        if (0 !== count($this->order) || $this->order instanceof DefaultOrder) {
+            return $this->order;
+        }
+
+        $order = new DefaultOrder($this);
+        if (false === $this->entityColumns || 0 !== count($this->group)) {
+            return $order;
+        }
+
+        foreach ($this->entityReflection->getOrderBy() as [$column, $direction]) {
+            $order->orderBy(new Quoted(static::FROM_ALIAS . '.' . $column), $direction);
+        }
+
+        return $order;
     }
 
     /**
@@ -114,6 +156,16 @@ class Builder extends QueryBuilder
     }
 
     /**
+     * @inheritDoc
+     */
+    public function resetColumns(): static
+    {
+        $this->entityColumns = false;
+
+        return parent::resetColumns();
+    }
+
+    /**
      * Reset entity columns (select list) to the default set.
      *
      * @return static
@@ -122,6 +174,7 @@ class Builder extends QueryBuilder
     public function resetEntityColumns(): static
     {
         $this->resetColumns();
+        $this->entityColumns = true;
         $table = $this->entityReflection->getTable();
 
         // Entity columns
@@ -478,6 +531,21 @@ class Builder extends QueryBuilder
     }
 
     /**
+     * Order a SELECT of this builder is rendered with.
+     *
+     * It is only known once the WHERE clause is rendered, as a condition closure can still order the query.
+     */
+    private function renderSelectOrder(): Order
+    {
+        $select = $this->makeSelect();
+        $select->getStatement(new BindParamList(), $this->connection->getDriverInfo());
+        /** @var SelectOrder $order */
+        $order = $select->order;
+
+        return $order->resolve();
+    }
+
+    /**
      * Paginate results (auto-detection based on request type).
      *
      * When `$optimized` is true, pagination uses a subquery to select distinct
@@ -497,10 +565,22 @@ class Builder extends QueryBuilder
         bool $withTotal = false,
         bool $optimized = false,
     ): PaginationInterface {
+        $builder = $this;
+        if (
+            (true === $optimized || $request instanceof CursorPaginationRequest)
+            && [] !== $this->entityReflection->getOrderBy()
+        ) {
+            // Both paths read the order before rendering the query: give them the order the SELECT really has.
+            // Entities without a default order keep paginating the builder as is.
+            $builder = clone $this;
+            $builder->order = clone $this->renderSelectOrder();
+            $builder->order->builder = $builder;
+        }
+
         $queryPaginator = match (true) {
-            $request instanceof CursorPaginationRequest => new BuilderCursorPaginator($this, $withTotal, $optimized),
-            $request instanceof RangePaginationRequest => new BuilderRangePaginator($this, $withTotal, $optimized),
-            $request instanceof OffsetPaginationRequest => new BuilderOffsetPaginator($this, $withTotal, $optimized),
+            $request instanceof CursorPaginationRequest => new BuilderCursorPaginator($builder, $withTotal, $optimized),
+            $request instanceof RangePaginationRequest => new BuilderRangePaginator($builder, $withTotal, $optimized),
+            $request instanceof OffsetPaginationRequest => new BuilderOffsetPaginator($builder, $withTotal, $optimized),
             default => throw new InvalidArgumentException(sprintf(
                 'Unsupported pagination request type: %s',
                 $request::class

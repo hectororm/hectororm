@@ -15,11 +15,15 @@ declare(strict_types=1);
 
 namespace Hector\Orm\Pagination;
 
+use Closure;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Query\Builder;
+use Hector\Orm\Query\Component\DefaultOrder;
+use Hector\Query\Helper;
 use Hector\Query\QueryBuilder;
 use Hector\Query\Statement\Expression;
 use Hector\Query\Statement\Quoted;
+use Hector\Query\StatementInterface;
 
 /**
  * Provides optimized pagination for ORM Builder paginators.
@@ -64,6 +68,9 @@ trait OptimizedFetchTrait
 
         $pkColumnNames = $primaryIndex->getColumnsName();
 
+        // Both queries must share one order: evaluate the default order before the select list is replaced.
+        $builder->order = $builder->getSelectOrder();
+
         $idsSubQuery = $this->buildDistinctIdsSubQuery($builder, $pkColumnNames);
 
         // Build the outer query: SELECT main.* FROM entity AS main
@@ -88,7 +95,42 @@ trait OptimizedFetchTrait
         $entityBuilder->order = clone $builder->order;
         $entityBuilder->order->builder = $entityBuilder;
 
+        // An evaluated default order is already qualified, and its class keeps the defaults from being added again.
+        if (false === $builder->order instanceof DefaultOrder) {
+            $entityBuilder->resetOrder();
+            foreach ($builder->order->getOrder() as $item) {
+                $entityBuilder->orderBy($this->qualifyEntityColumn($item['column'], $reflection), $item['order']);
+            }
+        }
+
         return $entityBuilder->all()->getArrayCopy();
+    }
+
+    /**
+     * Qualify an unqualified entity column ordering the outer query.
+     *
+     * The pagination subquery exposes the order columns under the same names, so the reference would be ambiguous
+     * although it can only mean the entity column. Anything else is returned as is: in particular a column of a
+     * table joined by the subquery, which only the subquery exposes, and a column selected through a function,
+     * whose unqualified name designates the select alias.
+     */
+    private function qualifyEntityColumn(
+        Closure|StatementInterface|string $column,
+        ReflectionEntity $reflection,
+    ): Closure|StatementInterface|string {
+        if (false === is_string($column) || 1 !== count(Helper::explodePath($column))) {
+            return $column;
+        }
+
+        $name = (string)Helper::unquote($column);
+        if (
+            false === $reflection->getTable()->hasColumn($name)
+            || null !== $reflection->getType($name)?->fromSchemaFunction()
+        ) {
+            return $column;
+        }
+
+        return new Quoted(Builder::FROM_ALIAS . '.' . $column);
     }
 
     /**
@@ -160,7 +202,7 @@ trait OptimizedFetchTrait
             $column = $item['column'];
 
             // Skip primary key column(s): already selected as main.<pk>.
-            if (is_string($column) && in_array($this->normalizeColumnKey($column), $pkColumnNames, true)) {
+            if (in_array($this->getOrderColumnKey($column), $pkColumnNames, true)) {
                 continue;
             }
 

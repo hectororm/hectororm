@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Hector\Query\Pagination;
 
+use Hector\Connection\Bind\BindParamList;
 use Hector\Query\Component\Limit;
 use Hector\Query\Component\Order;
 use Hector\Query\Helper;
@@ -142,6 +143,22 @@ abstract class AbstractQueryPaginator implements QueryPaginatorInterface
         }
 
         return $items;
+    }
+
+    /**
+     * Key of an order column reference.
+     *
+     * A paginator can use Quoted column references as cursor keys; they are converted to a column name before
+     * being normalised.
+     */
+    protected function getOrderColumnKey(Quoted|string $column): string
+    {
+        if ($column instanceof Quoted) {
+            // Quoted does not expose its identifier: its default rendering is a quoted path.
+            $column = $column->getStatement(new BindParamList()) ?? '';
+        }
+
+        return $this->normalizeColumnKey($column);
     }
 
     /**

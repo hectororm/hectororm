@@ -19,6 +19,7 @@ use Hector\Pagination\CursorPagination;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Quoted;
 use InvalidArgumentException;
 
 /**
@@ -187,7 +188,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
         array $position,
         bool $reverse = false,
     ): void {
-        $normalizeColumnKey = fn(string $column): string => $this->normalizeColumnKey($column);
+        $normalizeColumnKey = fn(Quoted|string $column): string => $this->getOrderColumnKey($column);
         $builder->where(function ($where) use ($normalizeColumnKey, $orderColumns, $position, $reverse): void {
             foreach ($orderColumns as $i => $orderItem) {
                 $column = $orderItem['column'];
@@ -246,7 +247,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
         $position = [];
 
         foreach ($orderColumns as $orderItem) {
-            $key = $this->normalizeColumnKey($orderItem['column']);
+            $key = $this->getOrderColumnKey($orderItem['column']);
             $position[$key] = is_array($item)
                 ? ($item[$key] ?? null)
                 : ($item->$key ?? null);
@@ -264,7 +265,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
     protected function isPositionValid(array $orderColumns, array $position): bool
     {
         foreach ($orderColumns as $orderItem) {
-            $key = $this->normalizeColumnKey($orderItem['column']);
+            $key = $this->getOrderColumnKey($orderItem['column']);
 
             if (!array_key_exists($key, $position)) {
                 return false;

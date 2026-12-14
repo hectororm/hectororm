@@ -21,6 +21,7 @@ use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Query\Pagination\AbstractQueryPaginator;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Quoted;
 use PHPUnit\Framework\TestCase;
 
 class AbstractQueryPaginatorTest extends TestCase
@@ -83,5 +84,29 @@ class AbstractQueryPaginatorTest extends TestCase
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('schema.table.column'));
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('"table"."column"'));
         $this->assertEquals('col', $paginator->exposeNormalizeColumnKey('`a.b`.col'));
+    }
+
+    public function testOrderColumnKeyIsNormalizedBySubclass(): void
+    {
+        $paginator = new class (new QueryBuilder($this->getConnection())) extends AbstractQueryPaginator {
+            public function paginate(PaginationRequestInterface $request): PaginationInterface
+            {
+                return new OffsetPagination([], 10, 1, false);
+            }
+
+            protected function normalizeColumnKey(string $column): string
+            {
+                return strtoupper(parent::normalizeColumnKey($column));
+            }
+
+            public function exposeGetOrderColumnKey(Quoted|string $column): string
+            {
+                return $this->getOrderColumnKey($column);
+            }
+        };
+
+        $this->assertSame('COLUMN', $paginator->exposeGetOrderColumnKey('table.column'));
+        $this->assertSame('COLUMN', $paginator->exposeGetOrderColumnKey(new Quoted('table.column')));
+        $this->assertSame('CO`L', $paginator->exposeGetOrderColumnKey(new Quoted('`a.b`.`co``l`')));
     }
 }

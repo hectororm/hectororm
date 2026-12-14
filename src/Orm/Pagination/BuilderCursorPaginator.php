@@ -18,6 +18,7 @@ namespace Hector\Orm\Pagination;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Query\Builder;
+use Hector\Orm\Query\Component\DefaultOrder;
 use Hector\Query\Pagination\QueryCursorPaginator;
 use Hector\Query\QueryBuilder;
 
@@ -59,6 +60,20 @@ class BuilderCursorPaginator extends QueryCursorPaginator
 
     /**
      * @inheritDoc
+     *
+     * The default order of the entity is the only one whose Quoted columns are cursor keys.
+     */
+    protected function extractOrderColumns(): array
+    {
+        if ($this->builder->order instanceof DefaultOrder) {
+            return $this->extractColumnOrderItems($this->builder->order);
+        }
+
+        return parent::extractOrderColumns();
+    }
+
+    /**
+     * @inheritDoc
      */
     protected function extractCursorPosition(array|object $item, array $orderColumns): array
     {
@@ -69,7 +84,7 @@ class BuilderCursorPaginator extends QueryCursorPaginator
 
             $position = [];
             foreach ($orderColumns as $orderItem) {
-                $key = $this->normalizeColumnKey($orderItem['column']);
+                $key = $this->getOrderColumnKey($orderItem['column']);
                 $position[$key] = $originalData[$key] ?? null;
             }
 
