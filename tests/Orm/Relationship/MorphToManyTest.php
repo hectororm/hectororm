@@ -140,6 +140,14 @@ class MorphToManyTest extends TestCase
         $video->tags[] = $tag;
         $video->save();
 
+        // The cached relation describes the new link, the attached instance still describes the article's one.
+        $this->assertCount(1, $video->tags);
+        $pivot = $video->tags[0]->getPivot();
+        $this->assertEquals(['tag_id' => 2, 'taggable_type' => 'video', 'taggable_id' => 2], $pivot->getKeys());
+        $this->assertEquals(['weight' => 0], $pivot->getData());
+        $this->assertSame('article', $tag->getPivot()->getKeys()['taggable_type']);
+        $this->assertEquals(['weight' => 50], $tag->getPivot()->getData());
+
         $this->assertSame(0, $this->weight(2, 'video', 2));
         $this->assertContains('2/video/2', $this->pivotRows());
         $this->assertContains('2/article/2', $this->pivotRows());

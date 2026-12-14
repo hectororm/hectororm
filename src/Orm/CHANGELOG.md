@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
-- Many-to-many relationships now load both pivot keys and all extra columns without rewriting or copying loaded values on save (#241)
+- Many-to-many relationships now load both pivot keys and all extra columns without rewriting or copying loaded values on save. Extra columns are not loaded for a grouped relationship, a target column named like a pivot alias is rejected, and a relation is reloaded after attaching an entity loaded through another link (#241)
 - Preserve the first letter of the default table name for entities in the global namespace (#242)
 
 ## [1.7.0] - 2026-12-13

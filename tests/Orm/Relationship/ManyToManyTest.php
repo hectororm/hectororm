@@ -22,8 +22,10 @@ use Hector\Orm\Relationship\ManyToMany;
 use Hector\Orm\Relationship\Relationship;
 use Hector\Orm\Tests\AbstractTestCase;
 use Hector\Orm\Tests\Fake\Entity\Actor;
+use Hector\Orm\Tests\Fake\Entity\Customer;
 use Hector\Orm\Tests\Fake\Entity\Film;
 use Hector\Orm\Tests\Fake\Entity\Language;
+use Hector\Orm\Tests\Fake\Entity\Staff;
 use TypeError;
 
 class ManyToManyTest extends AbstractTestCase
@@ -85,8 +87,8 @@ class ManyToManyTest extends AbstractTestCase
         $binds = new BindParamList();
 
         $this->assertInstanceOf(Builder::class, $builder);
-        $this->assertEquals(
-            '( film_id ) IN ( (:_h_0), (:_h_1) )',
+        $this->assertMatchesRegularExpression(
+            '/^\( `p\d+`\.`film_id` \) IN \( \(:_h_0\), \(:_h_1\) \)$/',
             $builder->where->getStatement($binds)
         );
         $this->assertEquals(
@@ -96,6 +98,39 @@ class ManyToManyTest extends AbstractTestCase
             ],
             array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
         );
+    }
+
+    public function testGroupedRelationshipOmitsPivotExtras(): void
+    {
+        $connection = $this->getOrm()->getConnection();
+        if ('mysql' !== $connection->getDriverInfo()->getDriver()) {
+            $this->markTestSkipped('MariaDB does not infer functional dependence under ONLY_FULL_GROUP_BY');
+        }
+
+        // Many payments share a customer/staff pair: a grouped row stands for all of them.
+        $relationship = new ManyToMany(
+            'staffs',
+            Customer::class,
+            Staff::class,
+            'payment',
+            ['customer_id' => 'customer_id'],
+            ['staff_id' => 'staff_id']
+        );
+        $relationship->groupBy('main.staff_id')->groupBy('customer_id');
+        $sqlMode = $connection->fetchOne('SELECT @@SESSION.sql_mode AS sql_mode')['sql_mode'];
+        $connection->execute("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ONLY_FULL_GROUP_BY')");
+
+        try {
+            $staffs = $relationship->getBuilder(Customer::find(1))->all();
+        } finally {
+            $connection->execute('SET SESSION sql_mode = ?', [$sqlMode]);
+        }
+
+        $this->assertCount(2, $staffs);
+        foreach ($staffs as $staff) {
+            $this->assertEquals(['customer_id' => 1, 'staff_id' => $staff->staff_id], $staff->getPivot()->getKeys());
+            $this->assertSame([], $staff->getPivot()->getData());
+        }
     }
 
     public function testGetBuilderWithBadEntity(): void
