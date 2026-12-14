@@ -332,6 +332,7 @@ class QueryBuilder implements CompoundStatementInterface
     /**
      * Yield rows as they are fetched from PDO.
      * With unbuffered MySQL queries, exhaust or release the generator before reusing the connection.
+     * On SQLite, rows written through the same connection during the iteration may or may not be yielded.
      *
      * Rows are locked when requested with forUpdate().
      *
@@ -355,6 +356,7 @@ class QueryBuilder implements CompoundStatementInterface
     /**
      * Yield the selected column as rows are fetched from PDO.
      * With unbuffered MySQL queries, exhaust or release the generator before reusing the connection.
+     * On SQLite, rows written through the same connection during the iteration may or may not be yielded.
      *
      * Rows are locked when requested with forUpdate().
      *

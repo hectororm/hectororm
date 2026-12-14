@@ -30,6 +30,7 @@ use Hector\Query\Select;
 use Hector\Query\Statement\Decrement;
 use Hector\Query\Statement\Increment;
 use InvalidArgumentException;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 
@@ -406,15 +407,22 @@ class QueryBuilderTest extends TestCase
      */
     public function testFirstResultDoesNotRequireFetchingAllRows(bool $column): void
     {
-        $connection = new Connection('sqlite::memory:');
-        $connection->execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
-        $connection->execute('INSERT INTO items VALUES (1), (2), (3), (4), (5)');
         $calls = 0;
-        $connection->getPdo()->sqliteCreateFunction('observe', static function (int $id) use (&$calls): string {
+        $observe = static function (int $id) use (&$calls): string {
             ++$calls;
 
             return 'item-' . $id;
-        }, 1);
+        };
+        if (PHP_VERSION_ID >= 80400) {
+            $pdo = PDO::connect('sqlite::memory:');
+            $pdo->createFunction('observe', $observe, 1);
+        } else {
+            $pdo = new PDO('sqlite::memory:');
+            $pdo->sqliteCreateFunction('observe', $observe, 1);
+        }
+        $connection = Connection::fromPdo($pdo);
+        $connection->execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
+        $connection->execute('INSERT INTO items VALUES (1), (2), (3), (4), (5)');
 
         $builder = (new QueryBuilder($connection))
             ->from('items')

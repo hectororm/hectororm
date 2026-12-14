@@ -370,6 +370,7 @@ abstract class Entity
      *
      * @return void
      * @throws OrmException
+     * @see Builder::chunk() For the constraints of the lazy mode used here
      */
     public static function chunk(int $limit, callable $callback): void
     {
@@ -381,6 +382,7 @@ abstract class Entity
      *
      * @return Generator<Entity>
      * @throws OrmException
+     * @see Builder::yield() For the constraints of a result active on the connection
      */
     public static function yield(): Generator
     {
