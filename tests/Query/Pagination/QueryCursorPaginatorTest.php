@@ -21,6 +21,7 @@ use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\OffsetPaginationRequest;
 use Hector\Query\Pagination\QueryCursorPaginator;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Quoted;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -141,6 +142,27 @@ class QueryCursorPaginatorTest extends TestCase
         $this->assertNotEmpty($secondItems);
         $this->assertNotEquals($firstItems[0]['table_id'], $secondItems[0]['table_id']);
         $this->assertGreaterThan($firstItems[0]['table_id'], $secondItems[0]['table_id']);
+    }
+
+    public function testQuotedOrderColumnIsACursorKey(): void
+    {
+        $builder = (new QueryBuilder($this->getConnection()))
+            ->from('`table`')
+            ->columns('*')
+            ->orderBy(new Quoted('table.table_id'), 'DESC');
+        $ids = array_column(iterator_to_array($builder->fetchAll()), 'table_id');
+        $this->assertGreaterThan(1, count($ids));
+
+        $paginator = new QueryCursorPaginator($builder, withTotal: false);
+
+        $firstPage = $paginator->paginate(new CursorPaginationRequest(perPage: 1));
+        $this->assertSame(['table_id' => $ids[0]], $firstPage->getNextPosition());
+
+        $secondPage = $paginator->paginate($firstPage->createNavigator()->getNextRequest());
+        $this->assertSame([$ids[1]], array_column($secondPage->getItems(), 'table_id'));
+
+        $previousPage = $paginator->paginate($secondPage->createNavigator()->getPreviousRequest());
+        $this->assertSame([$ids[0]], array_column($previousPage->getItems(), 'table_id'));
     }
 
     public function testCursorInvalidatedWhenPositionMissingColumns(): void

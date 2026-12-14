@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Hector\Query\Pagination;
 
+use Hector\Connection\Bind\BindParamList;
 use Hector\Query\Component\Limit;
 use Hector\Query\Component\Order;
 use Hector\Query\Helper;
@@ -147,8 +148,13 @@ abstract class AbstractQueryPaginator implements QueryPaginatorInterface
     /**
      * Normalize column name to key.
      */
-    protected function normalizeColumnKey(string $column): string
+    protected function normalizeColumnKey(Quoted|string $column): string
     {
+        if ($column instanceof Quoted) {
+            // Quoted does not expose its identifier: its default rendering is a quoted path, parsed like any other.
+            $column = $column->getStatement(new BindParamList()) ?? '';
+        }
+
         $segments = Helper::explodePath($column);
 
         return Helper::unquote((string)end($segments)) ?? '';

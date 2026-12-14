@@ -26,6 +26,7 @@ use Hector\Orm\Pagination\BuilderCursorPaginator;
 use Hector\Orm\Pagination\BuilderOffsetPaginator;
 use Hector\Orm\Pagination\BuilderRangePaginator;
 use Hector\Orm\Query\Component\Conditions;
+use Hector\Orm\Query\Component\SelectOrder;
 use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\OffsetPaginationRequest;
@@ -55,6 +56,8 @@ class Builder extends QueryBuilder
     private ReflectionEntity $entityReflection;
     /** @var array<string,mixed> Relations to eager‑load. */
     public array $with = [];
+    /** Whether the select list still holds the entity columns (other columns may have been added). */
+    private bool $entityColumns = false;
 
     /**
      * EntityQuery constructor.
@@ -82,30 +85,27 @@ class Builder extends QueryBuilder
     protected function makeSelect(): Select
     {
         $select = parent::makeSelect();
-        $select->order = $this->resolveSelectOrder($select->order);
+        // The components belong to the clone made by the parent, on which closures are rendered.
+        $select->order = new SelectOrder($select->order->builder);
 
         return $select;
     }
 
     /**
-     * Apply defaults only to reads, leaving the builder's explicit order untouched.
+     * Order of a SELECT: the explicit order, else the default order of the entity as long as the query still
+     * selects the entity columns and is not grouped.
      *
      * @internal
      */
-    public function resolveSelectOrder(Order $order, bool $forPagination = false): Order
+    public function getSelectOrder(): Order
     {
-        if (0 !== count($order) || [] === ($defaults = $this->entityReflection->getOrderBy())) {
-            return $order;
+        if (0 !== count($this->order) || false === $this->entityColumns || 0 !== count($this->group)) {
+            return $this->order;
         }
 
         $order = new Order($this);
-        foreach ($defaults as [$column, $direction]) {
-            $quoted = new Quoted(static::FROM_ALIAS . '.' . $column);
-            // Cursor keys must be strings. Otherwise let the SELECT quote for its driver.
-            if (true === $forPagination) {
-                $quoted = $quoted->getStatement($this->getBindParams(), $this->connection->getDriverInfo());
-            }
-            $order->orderBy($quoted, $direction);
+        foreach ($this->entityReflection->getOrderBy() as [$column, $direction]) {
+            $order->orderBy(new Quoted(static::FROM_ALIAS . '.' . $column), $direction);
         }
 
         return $order;
@@ -148,6 +148,16 @@ class Builder extends QueryBuilder
     }
 
     /**
+     * @inheritDoc
+     */
+    public function resetColumns(): static
+    {
+        $this->entityColumns = false;
+
+        return parent::resetColumns();
+    }
+
+    /**
      * Reset entity columns (select list) to the default set.
      *
      * @return static
@@ -156,6 +166,7 @@ class Builder extends QueryBuilder
     public function resetEntityColumns(): static
     {
         $this->resetColumns();
+        $this->entityColumns = true;
         $table = $this->entityReflection->getTable();
 
         // Entity columns
@@ -518,10 +529,17 @@ class Builder extends QueryBuilder
         bool $withTotal = false,
         bool $optimized = false,
     ): PaginationInterface {
+        $builder = $this;
+        if (true === $optimized || $request instanceof CursorPaginationRequest) {
+            // Both read the order before the query is rendered: it must be explicit.
+            $builder = clone $this;
+            $builder->order = $builder->getSelectOrder();
+        }
+
         $queryPaginator = match (true) {
-            $request instanceof CursorPaginationRequest => new BuilderCursorPaginator($this, $withTotal, $optimized),
-            $request instanceof RangePaginationRequest => new BuilderRangePaginator($this, $withTotal, $optimized),
-            $request instanceof OffsetPaginationRequest => new BuilderOffsetPaginator($this, $withTotal, $optimized),
+            $request instanceof CursorPaginationRequest => new BuilderCursorPaginator($builder, $withTotal, $optimized),
+            $request instanceof RangePaginationRequest => new BuilderRangePaginator($builder, $withTotal, $optimized),
+            $request instanceof OffsetPaginationRequest => new BuilderOffsetPaginator($builder, $withTotal, $optimized),
             default => throw new InvalidArgumentException(sprintf(
                 'Unsupported pagination request type: %s',
                 $request::class

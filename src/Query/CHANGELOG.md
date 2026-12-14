@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Cursor pagination uses `Quoted` column references of the `ORDER BY` clause as cursor keys, like string column references; they were ignored before. `AbstractQueryPaginator::normalizeColumnKey()` accepts a `Quoted` column (#240)
+
 ### Fixed
 
 - A condition arrow function returning its own fluent group now renders the group once (#234)

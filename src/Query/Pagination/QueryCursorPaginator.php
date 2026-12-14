@@ -19,6 +19,7 @@ use Hector\Pagination\CursorPagination;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Quoted;
 use InvalidArgumentException;
 
 /**
@@ -160,24 +161,21 @@ class QueryCursorPaginator extends AbstractQueryPaginator
     /**
      * Extract order columns from builder.
      *
-     * Only string column references are usable as cursor keys (they must be
-     * normalisable and materialised in the result set). Statement-based column
-     * references (e.g. Quoted) and expressions are filtered out.
+     * Only column references (strings or Quoted statements) are usable as cursor
+     * keys: they must be normalisable and materialised in the result set.
+     * Expressions are filtered out.
      *
-     * @return array<array{column: string, order: string}>
+     * @return array<array{column: Quoted|string, order: string}>
      */
     protected function extractOrderColumns(): array
     {
-        return array_values(array_filter(
-            $this->extractColumnOrderItems($this->builder->order),
-            fn(array $item): bool => is_string($item['column']),
-        ));
+        return $this->extractColumnOrderItems($this->builder->order);
     }
 
     /**
      * Apply cursor conditions to builder.
      *
-     * @param array<array{column: string, order: string}> $orderColumns
+     * @param array<array{column: Quoted|string, order: string}> $orderColumns
      * @param array<string, mixed> $position
      * @param bool $reverse Reverse operators (for backward navigation)
      */
@@ -187,7 +185,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
         array $position,
         bool $reverse = false,
     ): void {
-        $normalizeColumnKey = fn(string $column): string => $this->normalizeColumnKey($column);
+        $normalizeColumnKey = fn(Quoted|string $column): string => $this->normalizeColumnKey($column);
         $builder->where(function ($where) use ($normalizeColumnKey, $orderColumns, $position, $reverse): void {
             foreach ($orderColumns as $i => $orderItem) {
                 $column = $orderItem['column'];
@@ -219,7 +217,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
      * Reverse ORDER BY on builder for backward navigation.
      *
      * @param QueryBuilder $builder
-     * @param array<array{column: string, order: string}> $orderColumns
+     * @param array<array{column: Quoted|string, order: string}> $orderColumns
      */
     protected function reverseOrderBy(QueryBuilder $builder, array $orderColumns): void
     {
@@ -237,7 +235,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
      * Extract cursor position from item.
      *
      * @param array|object $item
-     * @param array<array{column: string, order: string}> $orderColumns
+     * @param array<array{column: Quoted|string, order: string}> $orderColumns
      *
      * @return array<string, mixed>
      */
@@ -258,7 +256,7 @@ class QueryCursorPaginator extends AbstractQueryPaginator
     /**
      * Validate cursor position against order columns.
      *
-     * @param array<array{column: string, order: string}> $orderColumns
+     * @param array<array{column: Quoted|string, order: string}> $orderColumns
      * @param array<string, mixed> $position
      */
     protected function isPositionValid(array $orderColumns, array $position): bool

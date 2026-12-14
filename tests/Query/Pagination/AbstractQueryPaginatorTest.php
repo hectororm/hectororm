@@ -21,6 +21,7 @@ use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Query\Pagination\AbstractQueryPaginator;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Statement\Quoted;
 use PHPUnit\Framework\TestCase;
 
 class AbstractQueryPaginatorTest extends TestCase
@@ -44,7 +45,7 @@ class AbstractQueryPaginatorTest extends TestCase
                 return $this->calculateCurrentPage($offset, $limit);
             }
 
-            public function exposeNormalizeColumnKey(string $column): string
+            public function exposeNormalizeColumnKey(Quoted|string $column): string
             {
                 return $this->normalizeColumnKey($column);
             }
@@ -83,5 +84,7 @@ class AbstractQueryPaginatorTest extends TestCase
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('schema.table.column'));
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('"table"."column"'));
         $this->assertEquals('col', $paginator->exposeNormalizeColumnKey('`a.b`.col'));
+        $this->assertEquals('column', $paginator->exposeNormalizeColumnKey(new Quoted('table.column')));
+        $this->assertEquals('co`l', $paginator->exposeNormalizeColumnKey(new Quoted('`a.b`.`co``l`')));
     }
 }
