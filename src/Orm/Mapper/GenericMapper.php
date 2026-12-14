@@ -24,6 +24,8 @@ use ValueError;
 
 class GenericMapper extends AbstractMapper
 {
+    private ?bool $usesDefaultCollector = null;
+
     /**
      * @inheritDoc
      */
@@ -76,8 +78,11 @@ class GenericMapper extends AbstractMapper
      */
     public function getEntityAlteration(Entity $entity, ?array $columns = null): array
     {
+        $this->usesDefaultCollector ??= self::class === static::class
+            || self::class === (new ReflectionMethod($this, 'collectEntity'))->getDeclaringClass()->getName();
+
         // A custom collector can map columns without same-named properties.
-        if (self::class !== (new ReflectionMethod($this, 'collectEntity'))->getDeclaringClass()->getName()) {
+        if (false === $this->usesDefaultCollector) {
             return parent::getEntityAlteration($entity, $columns);
         }
 
