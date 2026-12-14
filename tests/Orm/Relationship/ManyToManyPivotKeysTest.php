@@ -63,6 +63,46 @@ class ManyToManyPivotKeysTest extends TestCase
         $reflections->setValue(null, $this->previousReflections);
     }
 
+    public static function loadingProvider(): iterable
+    {
+        yield 'lazy' => [false];
+        yield 'eager' => [true];
+    }
+
+    /**
+     * @dataProvider loadingProvider
+     */
+    public function testSharedRoleKeepsPivotKeysAndExtrasPerUser(bool $eager): void
+    {
+        $this->connection->execute('UPDATE pivot_user_role SET role_id = 3, "1" = user_id * 10');
+        $users = $eager
+            ? PivotKeyUser::query()->orderBy('id')->with(['roles'])->all()
+            : [PivotKeyUser::find(1), PivotKeyUser::find(2)];
+
+        $this->assertCount(1, $users[0]->roles);
+        $this->assertCount(1, $users[1]->roles);
+        $first = $users[0]->roles[0]->getPivot();
+        $second = $users[1]->roles[0]->getPivot();
+        $this->assertEquals(
+            [['user_id' => 1, 'role_id' => 3], ['note' => 'old', 1 => 10]],
+            [$first->getKeys(), $first->getData()],
+        );
+        $this->assertEquals(
+            [['user_id' => 2, 'role_id' => 3], ['note' => 'other', 1 => 20]],
+            [$second->getKeys(), $second->getData()],
+        );
+    }
+
+    public function testPlainSavePreservesConcurrentPivotChange(): void
+    {
+        $user = PivotKeyUser::find(1);
+        $this->assertCount(1, $user->roles);
+        $this->connection->execute("UPDATE pivot_user_role SET note = 'concurrent' WHERE user_id = 1");
+        $user->save();
+
+        $this->assertSame('concurrent', $this->rows()[0]['note']);
+    }
+
     public static function pivotDataProvider(): iterable
     {
         yield 'source key with extra' => [['user_id' => 2, 'note' => 'new'], true];
