@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `fetchAll()` and `fetchColumn()` now yield results without first collecting every row in a PHP array. Driver-side buffering still depends on the PDO configuration (#244)
 - A condition arrow function returning its own fluent group now renders the group once (#234)
 - Static query closures now preserve condition groups and values without binding an object on PHP 8.0+ (#232, #249)
 - INSERT and UPDATE now reject iterable assignment values instead of rendering them as SQL lists (#233)

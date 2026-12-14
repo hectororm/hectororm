@@ -90,19 +90,19 @@ class QueryBuilderTest extends TestCase
                 return null;
             }
 
-            public function fetchAll(string $statement, BindParamList|array $input_parameters = []): array
+            public function yieldAll(string $statement, BindParamList|array $input_parameters = []): Generator
             {
                 $this->statements[] = $statement;
-                return [];
+                yield from [];
             }
 
-            public function fetchColumn(
+            public function yieldColumn(
                 string $statement,
                 BindParamList|array $input_parameters = [],
                 int $column = 0
-            ): array {
+            ): Generator {
                 $this->statements[] = $statement;
-                return [];
+                yield from [];
             }
         };
     }
