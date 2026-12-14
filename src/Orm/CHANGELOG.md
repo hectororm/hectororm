@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Infer implicit OneToMany and ManyToOne columns from foreign keys to the primary index, including SQLite shorthand references and mixed-case identifiers. Prefer a same-name mapping and require explicit columns if ambiguity remains or a SQLite shorthand reference conflicts with the entity primary key (#243)
 - Preserve unmapped columns when saving a partially mapped entity with GenericMapper (#239)
 - Entity queries now honor the class-level `#[OrderBy]` attributes (repeatable, applied in declaration order) when the query has no order of its own (set on the builder, by a relationship or inside a condition closure), still selects the entity columns and has no `GROUP BY`. A custom projection (`resetColumns()`) is never ordered by default, and `Builder::paginate()` uses the default order too, as cursor keys for cursor pagination (#240)
+- Optimized pagination (`optimized: true`) no longer fails with an ambiguous column on SQLite when the query is ordered by an unqualified column of the entity: the outer query qualifies it with the entity alias (#240)
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
 - Preserve the first letter of the default table name for entities in the global namespace (#242)
 

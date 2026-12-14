@@ -18,6 +18,7 @@ namespace Hector\Orm\Tests\Pagination;
 use Hector\Orm\Pagination\BuilderOffsetPaginator;
 use Hector\Orm\Query\Builder;
 use Hector\Orm\Tests\AbstractTestCase;
+use Hector\Orm\Tests\Fake\Entity\Address;
 use Hector\Orm\Tests\Fake\Entity\Film;
 use Hector\Pagination\OffsetPagination;
 use Hector\Pagination\Request\OffsetPaginationRequest;
@@ -127,5 +128,43 @@ class BuilderOffsetPaginatorTest extends AbstractTestCase
             ->getTotal();
 
         $this->assertSame($distinctFilms, $optimizedTotal);
+    }
+
+    public function testOptimizedPaginationQualifiesOnlyUnqualifiedEntityColumns(): void
+    {
+        $connection = $this->getOrm()->getConnection();
+        $pageIds = function (Builder $builder): array {
+            $ids = [];
+            foreach ([1, 2, 3] as $page) {
+                foreach ($builder->paginate(new OffsetPaginationRequest($page, 2), optimized: true) as $address) {
+                    $ids[] = $address->address_id;
+                }
+            }
+
+            return $ids;
+        };
+        $lastStatement = function () use ($connection): string {
+            $logs = $connection->getLogger()->getLogs();
+
+            return end($logs)->getStatement();
+        };
+
+        // `city` only belongs to the joined table: the outer query reads it from the pagination subquery.
+        $builder = (new Builder(Address::class))
+            ->where('city.city', 'LIKE', 'A%')
+            ->orderBy('city', 'DESC')
+            ->orderBy('address_id');
+        $expected = $connection->fetchColumn(
+            'SELECT a.address_id FROM address a INNER JOIN city c ON c.city_id = a.city_id ' .
+            "WHERE c.city LIKE 'A%' ORDER BY c.city DESC, a.address_id LIMIT 6"
+        );
+
+        $this->assertEquals(iterator_to_array($expected), $pageIds($builder));
+        $this->assertStringEndsWith('ORDER BY city DESC, `main`.`address_id`', $lastStatement());
+
+        // `location` is selected through a function: the unqualified name already designates that select alias.
+        $builder = (new Builder(Address::class))->orderBy('location')->orderBy('main.address_id');
+        $pageIds($builder);
+        $this->assertStringEndsWith('ORDER BY location, main.address_id', $lastStatement());
     }
 }

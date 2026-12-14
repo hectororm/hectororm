@@ -146,15 +146,26 @@ abstract class AbstractQueryPaginator implements QueryPaginatorInterface
     }
 
     /**
-     * Normalize column name to key.
+     * Key of an order column reference.
+     *
+     * A paginator can use Quoted column references as cursor keys; they are converted to a column name before
+     * being normalised.
      */
-    protected function normalizeColumnKey(Quoted|string $column): string
+    protected function getOrderColumnKey(Quoted|string $column): string
     {
         if ($column instanceof Quoted) {
-            // Quoted does not expose its identifier: its default rendering is a quoted path, parsed like any other.
+            // Quoted does not expose its identifier: its default rendering is a quoted path.
             $column = $column->getStatement(new BindParamList()) ?? '';
         }
 
+        return $this->normalizeColumnKey($column);
+    }
+
+    /**
+     * Normalize column name to key.
+     */
+    protected function normalizeColumnKey(string $column): string
+    {
         $segments = Helper::explodePath($column);
 
         return Helper::unquote((string)end($segments)) ?? '';

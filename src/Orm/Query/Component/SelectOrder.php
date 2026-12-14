@@ -34,14 +34,22 @@ final class SelectOrder extends Order
         parent::__construct($builder);
     }
 
+    /**
+     * Order of the SELECT as its builder stands now.
+     */
+    public function resolve(): Order
+    {
+        return $this->builder->getSelectOrder();
+    }
+
     public function getOrder(): array
     {
-        return $this->builder->getSelectOrder()->getOrder();
+        return $this->resolve()->getOrder();
     }
 
     public function count(): int
     {
-        return count($this->builder->getSelectOrder());
+        return count($this->resolve());
     }
 
     public function orderBy(Closure|StatementInterface|string $column, ?string $order = null): void
@@ -51,6 +59,6 @@ final class SelectOrder extends Order
 
     public function getStatement(BindParamList $bindParams, ?DriverInfo $driverInfo = null): ?string
     {
-        return $this->builder->getSelectOrder()->getStatement($bindParams, $driverInfo);
+        return $this->resolve()->getStatement($bindParams, $driverInfo);
     }
 }

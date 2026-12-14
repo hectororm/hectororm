@@ -45,7 +45,7 @@ class AbstractQueryPaginatorTest extends TestCase
                 return $this->calculateCurrentPage($offset, $limit);
             }
 
-            public function exposeNormalizeColumnKey(Quoted|string $column): string
+            public function exposeNormalizeColumnKey(string $column): string
             {
                 return $this->normalizeColumnKey($column);
             }
@@ -84,7 +84,29 @@ class AbstractQueryPaginatorTest extends TestCase
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('schema.table.column'));
         $this->assertEquals('column', $paginator->exposeNormalizeColumnKey('"table"."column"'));
         $this->assertEquals('col', $paginator->exposeNormalizeColumnKey('`a.b`.col'));
-        $this->assertEquals('column', $paginator->exposeNormalizeColumnKey(new Quoted('table.column')));
-        $this->assertEquals('co`l', $paginator->exposeNormalizeColumnKey(new Quoted('`a.b`.`co``l`')));
+    }
+
+    public function testOrderColumnKeyIsNormalizedBySubclass(): void
+    {
+        $paginator = new class (new QueryBuilder($this->getConnection())) extends AbstractQueryPaginator {
+            public function paginate(PaginationRequestInterface $request): PaginationInterface
+            {
+                return new OffsetPagination([], 10, 1, false);
+            }
+
+            protected function normalizeColumnKey(string $column): string
+            {
+                return strtoupper(parent::normalizeColumnKey($column));
+            }
+
+            public function exposeGetOrderColumnKey(Quoted|string $column): string
+            {
+                return $this->getOrderColumnKey($column);
+            }
+        };
+
+        $this->assertSame('COLUMN', $paginator->exposeGetOrderColumnKey('table.column'));
+        $this->assertSame('COLUMN', $paginator->exposeGetOrderColumnKey(new Quoted('table.column')));
+        $this->assertSame('CO`L', $paginator->exposeGetOrderColumnKey(new Quoted('`a.b`.`co``l`')));
     }
 }

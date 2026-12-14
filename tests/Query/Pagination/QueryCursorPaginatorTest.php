@@ -144,25 +144,48 @@ class QueryCursorPaginatorTest extends TestCase
         $this->assertGreaterThan($firstItems[0]['table_id'], $secondItems[0]['table_id']);
     }
 
-    public function testQuotedOrderColumnIsACursorKey(): void
+    public function testQuotedOrderColumnIsNotACursorKey(): void
     {
-        $builder = (new QueryBuilder($this->getConnection()))
-            ->from('`table`')
-            ->columns('*')
-            ->orderBy(new Quoted('table.table_id'), 'DESC');
-        $ids = array_column(iterator_to_array($builder->fetchAll()), 'table_id');
-        $this->assertGreaterThan(1, count($ids));
-
-        $paginator = new QueryCursorPaginator($builder, withTotal: false);
+        $paginator = new QueryCursorPaginator($this->productBuilder(), withTotal: false);
 
         $firstPage = $paginator->paginate(new CursorPaginationRequest(perPage: 1));
-        $this->assertSame(['table_id' => $ids[0]], $firstPage->getNextPosition());
+        $this->assertEquals([['id' => 1]], $firstPage->getItems());
+        $this->assertEquals(['id' => 1], $firstPage->getNextPosition());
 
         $secondPage = $paginator->paginate($firstPage->createNavigator()->getNextRequest());
-        $this->assertSame([$ids[1]], array_column($secondPage->getItems(), 'table_id'));
+        $this->assertEquals([['id' => 2]], $secondPage->getItems());
+    }
 
-        $previousPage = $paginator->paginate($secondPage->createNavigator()->getPreviousRequest());
-        $this->assertSame([$ids[0]], array_column($previousPage->getItems(), 'table_id'));
+    public function testSubclassCanOverrideNormalizeColumnKey(): void
+    {
+        $paginator = new class ($this->productBuilder(), false) extends QueryCursorPaginator {
+            public array $normalized = [];
+
+            protected function normalizeColumnKey(string $column): string
+            {
+                return $this->normalized[] = parent::normalizeColumnKey($column);
+            }
+        };
+
+        $firstPage = $paginator->paginate(new CursorPaginationRequest(perPage: 1));
+        $secondPage = $paginator->paginate($firstPage->createNavigator()->getNextRequest());
+
+        $this->assertEquals([['id' => 2]], $secondPage->getItems());
+        $this->assertContains('id', $paginator->normalized);
+        $this->assertNotContains('sku', $paginator->normalized);
+    }
+
+    private function productBuilder(): QueryBuilder
+    {
+        $connection = new Connection('sqlite::memory:');
+        $connection->execute('CREATE TABLE product (id INTEGER PRIMARY KEY, sku TEXT NOT NULL)');
+        $connection->execute("INSERT INTO product VALUES (1, 'B'), (2, 'A'), (3, 'A')");
+
+        return (new QueryBuilder($connection))
+            ->from('product')
+            ->column('id')
+            ->orderBy('id')
+            ->orderBy(new Quoted('sku'));
     }
 
     public function testCursorInvalidatedWhenPositionMissingColumns(): void

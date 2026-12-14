@@ -912,7 +912,7 @@ class BuilderTest extends AbstractTestCase
             . 'ORDER BY film_id ASC '
             . 'LIMIT 6 OFFSET 5 ) AS `pagination` '
             . 'ON ( `main`.`film_id` = `pagination`.`film_id` ) '
-            . 'ORDER BY film_id ASC',
+            . 'ORDER BY `main`.`film_id` ASC',
             $queryLogs[0]->getStatement(),
         );
     }
@@ -966,7 +966,7 @@ class BuilderTest extends AbstractTestCase
             . 'ORDER BY title ASC '
             . 'LIMIT 6 OFFSET 5 ) AS `pagination` '
             . 'ON ( `main`.`film_id` = `pagination`.`film_id` ) '
-            . 'ORDER BY title ASC',
+            . 'ORDER BY `main`.`title` ASC',
             $queryLogs[0]->getStatement(),
         );
     }

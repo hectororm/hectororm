@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Hector\Orm\Query;
 
+use Hector\Connection\Bind\BindParamList;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Collection\LazyCollection;
 use Hector\Orm\Entity\Entity;
@@ -26,6 +27,7 @@ use Hector\Orm\Pagination\BuilderCursorPaginator;
 use Hector\Orm\Pagination\BuilderOffsetPaginator;
 use Hector\Orm\Pagination\BuilderRangePaginator;
 use Hector\Orm\Query\Component\Conditions;
+use Hector\Orm\Query\Component\DefaultOrder;
 use Hector\Orm\Query\Component\SelectOrder;
 use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\CursorPaginationRequest;
@@ -92,18 +94,24 @@ class Builder extends QueryBuilder
     }
 
     /**
-     * Order of a SELECT: the explicit order, else the default order of the entity as long as the query still
-     * selects the entity columns and is not grouped.
+     * Order of a SELECT: the explicit order, else the default order of the entity, which only applies as long as
+     * the query still selects the entity columns and is not grouped.
+     *
+     * A default order already evaluated is returned as is, even empty.
      *
      * @internal
      */
     public function getSelectOrder(): Order
     {
-        if (0 !== count($this->order) || false === $this->entityColumns || 0 !== count($this->group)) {
+        if (0 !== count($this->order) || $this->order instanceof DefaultOrder) {
             return $this->order;
         }
 
-        $order = new Order($this);
+        $order = new DefaultOrder($this);
+        if (false === $this->entityColumns || 0 !== count($this->group)) {
+            return $order;
+        }
+
         foreach ($this->entityReflection->getOrderBy() as [$column, $direction]) {
             $order->orderBy(new Quoted(static::FROM_ALIAS . '.' . $column), $direction);
         }
@@ -523,6 +531,21 @@ class Builder extends QueryBuilder
     }
 
     /**
+     * Order a SELECT of this builder is rendered with.
+     *
+     * It is only known once the WHERE clause is rendered, as a condition closure can still order the query.
+     */
+    private function renderSelectOrder(): Order
+    {
+        $select = $this->makeSelect();
+        $select->getStatement(new BindParamList(), $this->connection->getDriverInfo());
+        /** @var SelectOrder $order */
+        $order = $select->order;
+
+        return $order->resolve();
+    }
+
+    /**
      * Paginate results (auto-detection based on request type).
      *
      * When `$optimized` is true, pagination uses a subquery to select distinct
@@ -543,10 +566,15 @@ class Builder extends QueryBuilder
         bool $optimized = false,
     ): PaginationInterface {
         $builder = $this;
-        if (true === $optimized || $request instanceof CursorPaginationRequest) {
-            // Both read the order before the query is rendered: it must be explicit.
+        if (
+            (true === $optimized || $request instanceof CursorPaginationRequest)
+            && [] !== $this->entityReflection->getOrderBy()
+        ) {
+            // Both paths read the order before rendering the query: give them the order the SELECT really has.
+            // Entities without a default order keep paginating the builder as is.
             $builder = clone $this;
-            $builder->order = $builder->getSelectOrder();
+            $builder->order = clone $this->renderSelectOrder();
+            $builder->order->builder = $builder;
         }
 
         $queryPaginator = match (true) {
