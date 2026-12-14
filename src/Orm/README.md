@@ -94,9 +94,9 @@ Binary storage without `bindAsBlob` is deprecated and triggers an `E_USER_DEPREC
 1.x and as BLOB in 2.0. The argument has no effect with another storage. MySQL and MariaDB compare a
 `BINARY(16)` column to the bound bytes either way.
 
-A custom type asks for a binding type by implementing `MappedBindingTypeInterface`. Returning one from
-`getBindingType()` only is deprecated: it is ignored in 1.x and applied in 2.0. The discriminator of a
-`MorphToMany` pivot belongs to no mapped column and is bound as written.
+A custom type asks for a binding type by implementing `MappedBindingTypeInterface`: in 1.x, the ORM does
+not apply `getBindingType()` alone. The discriminator of a `MorphToMany` pivot belongs to no mapped column
+and is bound as written.
 
 #### Convert existing values before passing `true`
 
@@ -112,9 +112,9 @@ references:
 $connection->transaction(function (Connection $connection): void {
     $connection->execute('PRAGMA defer_foreign_keys = ON');
     $connection->execute(
-        "UPDATE token_role SET token_uuid = CAST(token_uuid AS BLOB) WHERE typeof(token_uuid) = 'text'"
+        "UPDATE OR ABORT token_role SET token_uuid = CAST(token_uuid AS BLOB) WHERE typeof(token_uuid) = 'text'"
     );
-    $connection->execute("UPDATE token SET uuid = CAST(uuid AS BLOB) WHERE typeof(uuid) = 'text'");
+    $connection->execute("UPDATE OR ABORT token SET uuid = CAST(uuid AS BLOB) WHERE typeof(uuid) = 'text'");
 });
 ```
 
@@ -126,6 +126,8 @@ $connection->transaction(function (Connection $connection): void {
   run `ROLLBACK`.
 - If a `PRIMARY KEY` or `UNIQUE` column holds the same bytes as both TEXT and BLOB, its statement fails with
   `UNIQUE constraint failed` and nothing is converted. Choose which row to keep, then run it again.
+  `OR ABORT` makes it fail whatever `ON CONFLICT` clause the table declares: with `REPLACE` or `IGNORE`, a
+  plain `UPDATE` would delete the BLOB row or move the references to it, and commit.
 
 #### Conditions written by hand
 

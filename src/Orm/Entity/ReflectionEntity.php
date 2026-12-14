@@ -18,6 +18,7 @@ use Hector\Orm\Attributes\Type;
 use Hector\Orm\Attributes\Hidden;
 use Hector\Orm\Attributes\Primary;
 use Hector\Orm\Attributes\Version;
+use BackedEnum;
 use DateTimeZone;
 use Exception;
 use Hector\DataTypes\Type\MappedBindingTypeInterface;
@@ -200,23 +201,7 @@ class ReflectionEntity
                     continue;
                 }
 
-                $type = new $typeAttribute->type(...$typeAttribute->arguments);
-                if (null !== $type->getBindingType() && null === self::getMappedBindingType($type)) {
-                    trigger_error(
-                        sprintf(
-                            'Mapping column "%s" of "%s" to a type returning a binding type from getBindingType() '
-                            . 'only is deprecated: it is ignored in 1.x and applied in 2.0. Return it from '
-                            . '%s::getMappedBindingType() to apply it now, or return null '
-                            . 'to keep the current behavior.',
-                            $typeAttribute->column,
-                            $this->entity,
-                            MappedBindingTypeInterface::class,
-                        ),
-                        E_USER_DEPRECATED,
-                    );
-                }
-
-                $types[$typeAttribute->column] = $type;
+                $types[$typeAttribute->column] = new $typeAttribute->type(...$typeAttribute->arguments);
             }
         } while ($reflectionClass = $reflectionClass->getParentClass());
 
@@ -625,7 +610,9 @@ class ReflectionEntity
     /**
      * Give the schema value of a column the binding type its mapped type opted in for, to use it as a query value.
      *
-     * Only a {@see MappedBindingTypeInterface} is honored: TypeInterface::getBindingType() alone is not applied.
+     * Only a {@see MappedBindingTypeInterface} is honored: TypeInterface::getBindingType() is never read.
+     * The column is looked up whatever the letter case it is written with, as the database resolves it;
+     * a name that is not a column of the table leaves the value as is.
      * A value with a binding type is no longer a scalar: do not compare it or use it as an array key.
      *
      * @param string $column
@@ -637,7 +624,13 @@ class ReflectionEntity
      */
     public function bindValue(string $column, mixed $value): mixed
     {
-        $bindingType = is_scalar($value) ? self::getMappedBindingType($this->getType($column)) : null;
+        if (false === is_scalar($value) && !$value instanceof BackedEnum) {
+            return $value;
+        }
+
+        $columnName = $this->findColumnName($column);
+        $type = null !== $columnName ? $this->getType($columnName) : null;
+        $bindingType = $type instanceof MappedBindingTypeInterface ? $type->getMappedBindingType() : null;
         if (null === $bindingType) {
             return $value;
         }
@@ -646,11 +639,25 @@ class ReflectionEntity
     }
 
     /**
-     * Get the binding type a mapped type opted in for.
+     * Find the name of a column as the schema knows it, exact match first: the supported databases
+     * (SQLite, MySQL, MariaDB) do not distinguish the letter case of column names.
+     *
+     * @throws OrmException
      */
-    private static function getMappedBindingType(TypeInterface $type): ?int
+    private function findColumnName(string $column): ?string
     {
-        return $type instanceof MappedBindingTypeInterface ? $type->getMappedBindingType() : null;
+        $table = $this->getTable();
+        if (true === $table->hasColumn($column)) {
+            return $column;
+        }
+
+        foreach ($table->getColumnsName() as $name) {
+            if (0 === strcasecmp($name, $column)) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     /**

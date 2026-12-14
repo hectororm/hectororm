@@ -72,9 +72,7 @@ class BuilderCursorPaginator extends QueryCursorPaginator
         $reflection = ReflectionEntity::get($builder->getEntityClass());
 
         foreach ($position as $key => $value) {
-            if (true === $reflection->getTable()->hasColumn((string)$key)) {
-                $position[$key] = $reflection->bindValue((string)$key, $value);
-            }
+            $position[$key] = $reflection->bindValue((string)$key, $value);
         }
 
         parent::applyCursorConditions($builder, $orderColumns, $position, $reverse);
