@@ -12,6 +12,7 @@
 
 namespace Hector\Orm\Tests\Mapper;
 
+use Hector\Orm\Attributes\Mapper;
 use Hector\Orm\Attributes\Table;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Mapper\GenericMapper;
@@ -77,6 +78,41 @@ class GenericMapperTest extends AbstractTestCase
             $this->assertSame('Revised', $row['title']);
             $this->assertNull($row['description']);
             $this->assertSame(90, (int)$row['length']);
+        } finally {
+            $connection->rollBack();
+        }
+    }
+
+    public function testSaveUsesCustomColumnMapping(): void
+    {
+        $connection = $this->getOrm()->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $connection->execute(
+                "INSERT INTO film (title, description, language_id, length) VALUES ('Film', 'Ada', 1, 90)"
+            );
+            $id = (int)$connection->getLastInsertId();
+            $film = CustomMappedFilm::findOrFail($id);
+            $this->assertSame('Ada', $film->summary);
+            $this->assertSame(
+                ['description' => 'Ada', 'length' => null, 'film_id' => $id],
+                $this->getOrm()->getMapper($film)->collectEntity($film, ['description', 'length', 'film_id'])
+            );
+            $this->assertFalse($film->isAltered());
+
+            $film->summary = 'Grace';
+            $this->assertTrue($film->isAltered('description'));
+            $film->save();
+
+            $query = 'SELECT description, length FROM film WHERE film_id = ?';
+            $row = $connection->fetchOne($query, [$id]);
+            $this->assertSame('Grace', $row['description']);
+            $this->assertSame(90, (int)$row['length']);
+
+            $film->summary = null;
+            $film->save();
+            $this->assertNull($connection->fetchOne($query, [$id])['description']);
         } finally {
             $connection->rollBack();
         }
@@ -160,4 +196,33 @@ class PartiallyMappedFilm extends Entity
     public ?int $film_id = null;
     public string $title;
     public ?string $description = null;
+}
+
+#[Table('film')]
+#[Mapper(CustomFilmMapper::class)]
+class CustomMappedFilm extends Entity
+{
+    public ?int $film_id = null;
+    public ?string $summary = null;
+}
+
+class CustomFilmMapper extends GenericMapper
+{
+    public function hydrateEntity(Entity $entity, array $data): void
+    {
+        parent::hydrateEntity($entity, $data);
+        if (array_key_exists('description', $data)) {
+            $entity->summary = $data['description'];
+        }
+    }
+
+    public function collectEntity(Entity $entity, ?array $columns = null): array
+    {
+        $data = parent::collectEntity($entity, $columns);
+        if (null === $columns || in_array('description', $columns, true)) {
+            $data['description'] = $entity->summary;
+        }
+
+        return $data;
+    }
 }
