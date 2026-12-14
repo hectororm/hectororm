@@ -254,7 +254,7 @@ class MorphTo extends Relationship
         foreach ($type['discriminator'] as $column => $value) {
             $morphConditions->equal(
                 new Quoted($sourceTable->getColumn($column)->getName(tableAlias: $initialAlias)),
-                $value,
+                $this->sourceEntity->bindValue($column, $value),
             );
         }
 

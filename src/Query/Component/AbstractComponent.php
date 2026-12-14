@@ -126,16 +126,19 @@ abstract class AbstractComponent implements StatementInterface
 
         // Array statement value
         if (is_iterable($value)) {
+            // A statement item renders itself, e.g. to bind its value with an explicit type.
+            $item = fn(mixed $value): string => $value instanceof StatementInterface
+                ? (string)$this->getSubStatementValue($value, $bindParams, $driverInfo)
+                : ':' . $bindParams->add($value)->getName();
+
             $statementValues = [];
             foreach ($value as &$subValue) {
                 if (is_array($subValue)) {
-                    $paramsName = array_map(fn($value): int|string => $bindParams->add($value)->getName(), $subValue);
-                    $statementValues[] = '(' . implode(', ',
-                            array_map(fn($name): string => ':' . $name, $paramsName)) . ')';
+                    $statementValues[] = '(' . implode(', ', array_map($item, $subValue)) . ')';
                     continue;
                 }
 
-                $statementValues[] = ':' . $bindParams->add($subValue)->getName();
+                $statementValues[] = $item($subValue);
             }
 
             return '( ' . implode(', ', $statementValues) . ' )';

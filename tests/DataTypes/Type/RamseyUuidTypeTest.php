@@ -16,6 +16,7 @@ use stdClass;
 use Hector\DataTypes\Exception\ValueException;
 use Hector\DataTypes\ExpectedType;
 use Hector\DataTypes\Type\RamseyUuidType;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
@@ -87,6 +88,36 @@ class RamseyUuidTypeTest extends TestCase
             'a8184128-7427-48e0-b37d-f7d4891012c6',
             $type->toSchema(Uuid::fromString('a8184128-7427-48e0-b37d-f7d4891012c6')),
         );
+    }
+
+    public function testBindingTypeIsBlobOnlyForOptedInBinaryStorage(): void
+    {
+        $this->assertSame(
+            PDO::PARAM_LOB,
+            (new RamseyUuidType('binary', bindAsBlob: true))->getMappedBindingType()
+        );
+        $this->assertNull((new RamseyUuidType('binary', bindAsBlob: false))->getMappedBindingType());
+        $this->assertNull((new RamseyUuidType('string', bindAsBlob: true))->getMappedBindingType());
+    }
+
+    public function testBinaryStorageWithoutBindAsBlobIsDeprecated(): void
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $severity, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+
+            return true;
+        }, E_USER_DEPRECATED);
+
+        try {
+            $type = new RamseyUuidType('binary');
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertCount(1, $deprecations);
+        $this->assertStringContainsString('bindAsBlob: false', $deprecations[0]);
+        $this->assertNull($type->getMappedBindingType());
     }
 
     public function testFromSchemaNullWithoutExpected(): void

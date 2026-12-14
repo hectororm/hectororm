@@ -200,7 +200,7 @@ abstract class RegularRelationship extends Relationship
                 foreach ($discriminator as $column => $value) {
                     $morphConditions->equal(
                         new Quoted($targetTable->getColumn($column)->getName(tableAlias: $alias)),
-                        $value,
+                        $this->targetEntity->bindValue($column, $value),
                     );
                 }
 

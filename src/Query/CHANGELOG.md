@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A statement can be an item of an `IN` list, including in a row tuple (e.g. `whereIn(new Row('a', 'b'), [[$statement, 1]])`): it is rendered like any other statement value instead of being bound as a literal (#248)
+
 ### Fixed
 
 - `fetchAll()` and `fetchColumn()` now yield results without first collecting every row in a PHP array. Driver-side buffering still depends on the PDO configuration. The result now stays active on the connection while the generator is iterated: with unbuffered MySQL queries, any other query on that connection throws a `PDOException` (error 2014) until the generator is exhausted or released; on SQLite, rows written through that connection during the iteration may be yielded. Collect the rows first, e.g. with `iterator_to_array()`, when the loop queries or writes through the same connection (#244)

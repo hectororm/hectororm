@@ -653,18 +653,21 @@ abstract class AbstractMapper implements Mapper
     }
 
     /**
-     * Build array of [Quoted column, value] tuples for driver-aware quoting.
+     * Apply column quoting and binding types only when building SQL, after change detection.
      *
      * @param array $values Associative array of column name => value
      *
      * @return array<array{Quoted, mixed}>
+     * @throws OrmException
      */
     protected function quotedTuples(array $values): array
     {
-        return array_map(
-            fn(string $column, mixed $value): array => [new Quoted($column), $value],
-            array_keys($values),
-            array_values($values),
-        );
+        $tuples = [];
+        foreach ($values as $column => $value) {
+            $column = (string)$column;
+            $tuples[] = [new Quoted($column), $this->reflection->bindValue($column, $value)];
+        }
+
+        return $tuples;
     }
 }

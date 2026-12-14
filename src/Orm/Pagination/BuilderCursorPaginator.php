@@ -59,6 +59,27 @@ class BuilderCursorPaginator extends QueryCursorPaginator
 
     /**
      * @inheritDoc
+     *
+     * A position value read from a column of the entity is compared with the binding of that column.
+     */
+    protected function applyCursorConditions(
+        QueryBuilder $builder,
+        array $orderColumns,
+        array $position,
+        bool $reverse = false,
+    ): void {
+        /** @var Builder $builder */
+        $reflection = ReflectionEntity::get($builder->getEntityClass());
+
+        foreach ($position as $key => $value) {
+            $position[$key] = $reflection->bindValue((string)$key, $value);
+        }
+
+        parent::applyCursorConditions($builder, $orderColumns, $position, $reverse);
+    }
+
+    /**
+     * @inheritDoc
      */
     protected function extractCursorPosition(array|object $item, array $orderColumns): array
     {

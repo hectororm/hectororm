@@ -263,7 +263,7 @@ class OneToOne extends ManyToOne
             return $this->newBuilder()->whereIn(new Quoted($this->getTargetColumns()[0]), []);
         }
 
-        $values = $this->sourceEntity->getMapper()->collectEntity($entities[0], $this->getSourceColumns());
+        [$values] = $this->getEntityValues($this->sourceEntity, $this->getSourceColumns(), $entities[0]);
 
         return $this->newBuilder()->whereEquals(array_combine($this->getTargetColumns(), array_values($values)));
     }

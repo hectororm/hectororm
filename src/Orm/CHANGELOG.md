@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- BLOB binding of binary UUIDs: a column mapped with `#[Type(..., storage: 'binary', bindAsBlob: true)]` is bound with `PDO::PARAM_LOB` in every query the ORM builds from the mapped column (inserts, updates, deletes, refreshes, `find()`/`findAll()`, relationship keys, pivot keys and polymorphic discriminators, cursor pagination), so SQLite stores it as a BLOB and enforces uniqueness against existing BLOBs. With `bindAsBlob: false`, or without the argument, values are bound as before. Existing SQLite TEXT values must be converted before passing `true`, see the README (#248)
+- These queries apply the binding type of any mapped type implementing `MappedBindingTypeInterface`; the other types are bound as before (#248)
+
 ### Changed
 
 - `yield()` and the default lazy `chunk()` now read rows from the connection as the iteration advances instead of collecting the whole result in a PHP array first, so the loop body or the callback runs while the result is active on the connection. With unbuffered MySQL queries (`PDO::MYSQL_ATTR_USE_BUFFERED_QUERY` set to `false`), a callback querying that connection (e.g. `Collection::load()`) now throws a `PDOException` (error 2014): use `chunk(..., lazy: false)` or `chunkPaginate()`. On SQLite, rows written through that connection during the iteration may now be returned by it: collect the identifiers before writing when the input set must not change (#244)
