@@ -247,9 +247,10 @@ class Builder extends QueryBuilder
             throw new MapperException(sprintf('No primary key on "%s" table', $table->getFullName()));
         }
 
+        $columnsName = $primaryIndex->getColumnsName();
         $primaryColumns = array_map(
             fn(string $name): Quoted => new Quoted(static::FROM_ALIAS . '.' . $name),
-            $primaryIndex->getColumnsName()
+            $columnsName
         );
         $nbColumns = count($primaryColumns);
 
@@ -266,6 +267,8 @@ class Builder extends QueryBuilder
                     )
                 );
             }
+
+            $primaryValue = array_map([$this->entityReflection, 'bindValue'], $columnsName, $primaryValue);
         }
 
         $this->whereIn(new Row(...$primaryColumns), $primaryValues);

@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in BLOB binding of binary UUIDs: a column mapped with `#[Type(..., storage: 'binary', bindAsBlob: true)]` is bound with `PDO::PARAM_LOB` in every query the ORM builds from the mapped column (inserts, updates, deletes, refreshes, `find()`/`findAll()`, relationship and pivot queries, cursor pagination), so SQLite stores it as a BLOB and enforces uniqueness against existing BLOBs. Without the option, values are bound as before. Existing SQLite TEXT values must be converted before enabling it, see the README. More generally, these queries now honor `TypeInterface::getBindingType()` of the mapped type (#248)
+
 ### Fixed
 
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
 - Preserve the first letter of the default table name for entities in the global namespace (#242)
-- Honor mapped binding types so SQLite stores binary UUIDs as BLOBs and enforces uniqueness against existing BLOBs (#248)
 
 ## [1.7.0] - 2026-12-13
 

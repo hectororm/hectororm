@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- `UuidType` and `RamseyUuidType` now request `PDO::PARAM_LOB` for binary storage (#248)
+- `bindAsBlob` option on `UuidType` and `RamseyUuidType` (e.g. `new UuidType('binary', bindAsBlob: true)`): `getBindingType()` then returns `PDO::PARAM_LOB` for binary storage, so that SQLite stores and compares the value as a BLOB. Disabled by default, where values are bound as strings as before; ignored for the other storages (#248)
 
 ## [1.7.0] - 2026-12-13
 

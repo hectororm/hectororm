@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A statement can be an item of an `IN` list, including in a row tuple (e.g. `whereIn(new Row('a', 'b'), [[$statement, 1]])`): it is rendered like any other statement value instead of being bound as a literal (#248)
+
 ### Fixed
 
 - A condition arrow function returning its own fluent group now renders the group once (#234)

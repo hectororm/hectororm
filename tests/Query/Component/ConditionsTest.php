@@ -20,6 +20,7 @@ use Hector\Query\Component\Conditions;
 use Hector\Query\Select;
 use Hector\Query\Statement\Encapsulated;
 use Hector\Query\Statement\Quoted;
+use Hector\Query\Statement\Raw;
 use Hector\Query\Statement\Row;
 use Hector\Query\Tests\FakeEnum;
 use PHPUnit\Framework\TestCase;
@@ -285,6 +286,23 @@ class ConditionsTest extends TestCase
                 '_h_4' => 5,
                 '_h_5' => 6
             ],
+            array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
+        );
+    }
+
+    public function testStatementsInsideLists(): void
+    {
+        $conditions = new Conditions();
+        $conditions->add('foo', 'IN', [1, new Raw('LOWER(:name)', ['name' => 'BAR'])]);
+        $conditions->add(new Row('foo', 'bar'), 'IN', [[new Raw('UNHEX(:hex)', ['hex' => 'ff']), 2]]);
+        $binds = new BindParamList();
+
+        $this->assertEquals(
+            'foo IN ( :_h_0, LOWER(:name) ) AND ( foo, bar ) IN ( (UNHEX(:hex), :_h_1) )',
+            $conditions->getStatement($binds)
+        );
+        $this->assertEquals(
+            ['_h_0' => 1, 'name' => 'BAR', 'hex' => 'ff', '_h_1' => 2],
             array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
         );
     }

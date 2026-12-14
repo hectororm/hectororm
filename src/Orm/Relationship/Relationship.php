@@ -318,7 +318,7 @@ abstract class Relationship
     abstract public function reverse(string $name): Relationship;
 
     /**
-     * Get entity values.
+     * Get entity values, to give to a query.
      *
      * @param ReflectionEntity $entityReflection
      * @param array $columns
@@ -343,6 +343,10 @@ abstract class Relationship
 
             if (empty(array_filter($entityValue, fn($value): bool => null !== $value))) {
                 continue;
+            }
+
+            foreach ($entityValue as $column => $value) {
+                $entityValue[$column] = $entityReflection->bindValue($column, $value);
             }
 
             $entitiesValues[] = $entityValue;

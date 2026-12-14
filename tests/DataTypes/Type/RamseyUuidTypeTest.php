@@ -16,6 +16,7 @@ use stdClass;
 use Hector\DataTypes\Exception\ValueException;
 use Hector\DataTypes\ExpectedType;
 use Hector\DataTypes\Type\RamseyUuidType;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
@@ -87,6 +88,13 @@ class RamseyUuidTypeTest extends TestCase
             'a8184128-7427-48e0-b37d-f7d4891012c6',
             $type->toSchema(Uuid::fromString('a8184128-7427-48e0-b37d-f7d4891012c6')),
         );
+    }
+
+    public function testBindingTypeIsBlobOnlyForOptedInBinaryStorage(): void
+    {
+        $this->assertNull((new RamseyUuidType('binary'))->getBindingType());
+        $this->assertSame(PDO::PARAM_LOB, (new RamseyUuidType('binary', bindAsBlob: true))->getBindingType());
+        $this->assertNull((new RamseyUuidType('string', bindAsBlob: true))->getBindingType());
     }
 
     public function testFromSchemaNullWithoutExpected(): void

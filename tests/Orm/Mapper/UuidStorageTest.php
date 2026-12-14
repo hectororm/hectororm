@@ -60,6 +60,20 @@ class UuidStorageTest extends TestCase
         ];
     }
 
+    public static function defaultUuidTypes(): array
+    {
+        return [
+            'UuidType' => [DefaultUuidToken::class, self::UUID],
+            'RamseyUuidType' => [DefaultRamseyUuidToken::class, Uuid::fromString(self::UUID)],
+        ];
+    }
+
+    /** @dataProvider defaultUuidTypes */
+    public function testBinaryStorageIsBoundAsTextByDefault(string $class, string|UuidInterface $uuid): void
+    {
+        $this->saveAndCheckStorage(new $class(), $uuid, 'text');
+    }
+
     /** @dataProvider uuidTypes */
     public function testInsert(string $class, string|UuidInterface $uuid): void
     {
@@ -74,8 +88,11 @@ class UuidStorageTest extends TestCase
         $this->saveAndCheckStorage($class::find(1), $uuid);
     }
 
-    private function saveAndCheckStorage(MagicEntity $token, string|UuidInterface $uuid): void
-    {
+    private function saveAndCheckStorage(
+        MagicEntity $token,
+        string|UuidInterface $uuid,
+        string $storage = 'blob',
+    ): void {
         $token->uuid = $uuid;
         $token->canonical = $uuid;
         $token->hexadecimal = $uuid;
@@ -89,7 +106,7 @@ class UuidStorageTest extends TestCase
         $this->assertSame('text', $stored['canonical']);
         $this->assertSame('text', $stored['hexadecimal']);
         $this->assertSame(16, (int)$stored['bytes']);
-        $this->assertSame('blob', $stored['storage']);
+        $this->assertSame($storage, $stored['storage']);
     }
 
     /** @dataProvider uuidTypes */
@@ -128,10 +145,26 @@ class UuidStorageTest extends TestCase
 }
 
 #[Table('tokens', 'main')]
+#[Type('uuid', UuidType::class, storage: 'binary', bindAsBlob: true)]
+#[Type('canonical', UuidType::class, storage: 'string', bindAsBlob: true)]
+#[Type('hexadecimal', UuidType::class, storage: 'hexadecimal', bindAsBlob: true)]
+class UuidToken extends MagicEntity
+{
+}
+
+#[Table('tokens', 'main')]
+#[Type('uuid', RamseyUuidType::class, storage: 'binary', bindAsBlob: true)]
+#[Type('canonical', RamseyUuidType::class, storage: 'string', bindAsBlob: true)]
+#[Type('hexadecimal', RamseyUuidType::class, storage: 'hexadecimal', bindAsBlob: true)]
+class RamseyUuidToken extends MagicEntity
+{
+}
+
+#[Table('tokens', 'main')]
 #[Type('uuid', UuidType::class, storage: 'binary')]
 #[Type('canonical', UuidType::class, storage: 'string')]
 #[Type('hexadecimal', UuidType::class, storage: 'hexadecimal')]
-class UuidToken extends MagicEntity
+class DefaultUuidToken extends MagicEntity
 {
 }
 
@@ -139,13 +172,13 @@ class UuidToken extends MagicEntity
 #[Type('uuid', RamseyUuidType::class, storage: 'binary')]
 #[Type('canonical', RamseyUuidType::class, storage: 'string')]
 #[Type('hexadecimal', RamseyUuidType::class, storage: 'hexadecimal')]
-class RamseyUuidToken extends MagicEntity
+class DefaultRamseyUuidToken extends MagicEntity
 {
 }
 
 #[Table('links', 'main')]
-#[Type('id', UuidType::class, storage: 'binary')]
-#[Type('target-id', UuidType::class, storage: 'binary')]
+#[Type('id', UuidType::class, storage: 'binary', bindAsBlob: true)]
+#[Type('target-id', UuidType::class, storage: 'binary', bindAsBlob: true)]
 class UuidLink extends MagicEntity
 {
 }

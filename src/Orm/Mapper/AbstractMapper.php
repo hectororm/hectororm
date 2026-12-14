@@ -28,7 +28,6 @@ use Hector\Orm\Exception\OptimisticLockException;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Orm;
 use Hector\Orm\Query\Builder;
-use Hector\Orm\Query\Statement\BoundValue;
 use Hector\Orm\Relationship\Relationships;
 use Hector\Query\Statement\Increment;
 use Hector\Query\Statement\Quoted;
@@ -666,12 +665,7 @@ abstract class AbstractMapper implements Mapper
         $tuples = [];
         foreach ($values as $column => $value) {
             $column = (string)$column;
-            $bindingType = is_scalar($value) ? $this->reflection->getType($column)->getBindingType() : null;
-            if (null !== $bindingType) {
-                $value = new BoundValue($value, $bindingType);
-            }
-
-            $tuples[] = [new Quoted($column), $value];
+            $tuples[] = [new Quoted($column), $this->reflection->bindValue($column, $value)];
         }
 
         return $tuples;

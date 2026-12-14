@@ -24,7 +24,12 @@ class UuidType extends AbstractType
 {
     private string $storage;
 
-    public function __construct(string $storage = 'string')
+    /**
+     * @param string $storage binary, hexadecimal or string
+     * @param bool $bindAsBlob Bind binary values with PDO::PARAM_LOB instead of PDO::PARAM_STR, so that SQLite
+     *                         stores and compares them as BLOBs. Ignored for hexadecimal and string storage.
+     */
+    public function __construct(string $storage = 'string', private bool $bindAsBlob = false)
     {
         $storage = strtolower($storage);
 
@@ -40,7 +45,7 @@ class UuidType extends AbstractType
      */
     public function getBindingType(): ?int
     {
-        return 'binary' === $this->storage ? PDO::PARAM_LOB : null;
+        return 'binary' === $this->storage && true === $this->bindAsBlob ? PDO::PARAM_LOB : null;
     }
 
     /**

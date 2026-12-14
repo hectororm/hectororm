@@ -28,6 +28,7 @@ use Hector\Orm\Attributes;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Mapper\Mapper;
 use Hector\Orm\Orm;
+use Hector\Orm\Query\Statement\BoundValue;
 use Hector\Orm\Storage\EntityStorage;
 use Hector\Schema\Exception\NotFoundException;
 use Hector\Schema\Exception\SchemaException;
@@ -602,6 +603,28 @@ class ReflectionEntity
         } catch (Exception $exception) {
             throw new OrmException(sprintf('Type error for column %s', $column), previous: $exception);
         }
+    }
+
+    /**
+     * Give the schema value of a column the binding type of its mapped type, to use it as a query value.
+     *
+     * A value with a binding type is no longer a scalar: do not compare it or use it as an array key.
+     *
+     * @param string $column
+     * @param mixed $value
+     *
+     * @return mixed
+     * @throws OrmException
+     * @internal
+     */
+    public function bindValue(string $column, mixed $value): mixed
+    {
+        $bindingType = is_scalar($value) ? $this->getType($column)->getBindingType() : null;
+        if (null === $bindingType) {
+            return $value;
+        }
+
+        return new BoundValue($value, $bindingType);
     }
 
     /**

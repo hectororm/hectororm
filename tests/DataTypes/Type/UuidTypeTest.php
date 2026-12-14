@@ -15,6 +15,7 @@ namespace Hector\DataTypes\Tests\Type;
 use Hector\DataTypes\Exception\ValueException;
 use Hector\DataTypes\ExpectedType;
 use Hector\DataTypes\Type\UuidType;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 class UuidTypeTest extends TestCase
@@ -89,6 +90,14 @@ class UuidTypeTest extends TestCase
             hex2bin('a8184128742748e0b37df7d4891012c6'),
             $type->toSchema(hex2bin(str_replace('-', '', 'a8184128-7427-48e0-b37d-f7d4891012c6')))
         );
+    }
+
+    public function testBindingTypeIsBlobOnlyForOptedInBinaryStorage(): void
+    {
+        $this->assertNull((new UuidType('binary'))->getBindingType());
+        $this->assertSame(PDO::PARAM_LOB, (new UuidType('binary', bindAsBlob: true))->getBindingType());
+        $this->assertNull((new UuidType('hexadecimal', bindAsBlob: true))->getBindingType());
+        $this->assertNull((new UuidType('string', bindAsBlob: true))->getBindingType());
     }
 
     public function testFromSchemaWithMalformedValueThrows(): void
