@@ -18,11 +18,14 @@ use Hector\DataTypes\ExpectedType;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Exception\MapperException;
 use Hector\Orm\Exception\OrmException;
+use ReflectionMethod;
 use ReflectionNamedType;
 use ValueError;
 
 class GenericMapper extends AbstractMapper
 {
+    private ?bool $usesDefaultCollector = null;
+
     /**
      * @inheritDoc
      */
@@ -68,6 +71,26 @@ class GenericMapper extends AbstractMapper
         } catch (OrmException|ValueError $e) {
             throw new MapperException(sprintf('Unable to hydrate entity "%s"', $this->reflection->class), 0, $e);
         }
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getEntityAlteration(Entity $entity, ?array $columns = null): array
+    {
+        $this->usesDefaultCollector ??= self::class === static::class
+            || self::class === (new ReflectionMethod($this, 'collectEntity'))->getDeclaringClass()->getName();
+
+        // A custom collector can map columns without same-named properties.
+        if (false === $this->usesDefaultCollector) {
+            return parent::getEntityAlteration($entity, $columns);
+        }
+
+        $columns ??= $this->reflection->getTable()->getColumnsName();
+        $class = $this->reflection->getClass();
+        $columns = array_filter($columns, static fn(string $column): bool => $class->hasProperty($column));
+
+        return parent::getEntityAlteration($entity, array_values($columns));
     }
 
     /**
