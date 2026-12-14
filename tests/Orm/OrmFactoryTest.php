@@ -14,6 +14,7 @@ namespace Hector\Orm\Tests;
 
 use DateTimeZone;
 use Hector\Connection\Connection;
+use Hector\Connection\Driver\DriverInfo;
 use Hector\Connection\Log\Logger;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Orm;
@@ -64,6 +65,27 @@ class OrmFactoryTest extends TestCase
         $orm = OrmFactory::orm(['schemas' => ['sakila']], $connection);
 
         $this->assertInstanceOf(Orm::class, $orm);
+    }
+
+    public function testOrmWithSqlite(): void
+    {
+        $connection = new Connection('sqlite::memory:');
+        $connection->execute('CREATE TABLE invoice (invoice_id INTEGER PRIMARY KEY, number TEXT NOT NULL)');
+
+        $orm = OrmFactory::orm(['schemas' => ['main']], $connection);
+
+        $this->assertSame('invoice', $orm->getSchemaContainer()->getTable('invoice', 'main')->getName());
+    }
+
+    public function testSchemaContainerRejectsAnUnsupportedDriver(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('getDriverInfo')->willReturn(new DriverInfo('pgsql', '16.0'));
+
+        $this->expectException(OrmException::class);
+        $this->expectExceptionMessage('Unsupported schema driver "pgsql"');
+
+        OrmFactory::schemaContainer($connection, 'main');
     }
 
     public function testConnectionForwardsOptions(): void
