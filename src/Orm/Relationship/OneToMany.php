@@ -55,7 +55,7 @@ class OneToMany extends RegularRelationship
             }
 
             $this->sourceColumns = $columns;
-            $this->targetColumns = $columns;
+            $this->targetColumns = $this->inferForeignColumns($this->targetEntity, $this->sourceEntity, $columns);
         }
     }
 

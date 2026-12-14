@@ -42,6 +42,32 @@ values and version in memory with stale data or hide a conflict on a save withou
 $connection->transaction(fn() => $article->save());
 ```
 
+### Queries and writes while iterating `yield()` or `chunk()`
+
+`yield()` and `chunk()` (lazy by default) read a single query row by row: its result stays active on the
+connection while the loop body or the callback runs.
+
+- With unbuffered MySQL queries (`PDO::MYSQL_ATTR_USE_BUFFERED_QUERY`, or `Pdo\Mysql::ATTR_USE_BUFFERED_QUERY`
+  since PHP 8.4, set to `false`), any other query on that connection (`Collection::load()`, a lazily loaded
+  relation, `save()`...) then throws a `PDOException` (error 2014). Use `chunk(..., lazy: false)` or
+  `chunkPaginate()`: both read each chunk entirely before calling the callback.
+- On SQLite, rows written through that connection may or may not be returned by the running iteration
+  ([SQLite does not define it](https://www.sqlite.org/isolation.html)): a callback inserting into the table
+  it iterates can receive its own rows. Collect the identifiers before writing when the input set must not
+  change.
+
+```php
+// The callback can query the connection, even with unbuffered MySQL queries
+Film::query()->chunk(100, fn(Collection $films) => $films->load(['language']), lazy: false);
+
+// The identifiers are read before the first write
+$ids = iterator_to_array(Film::query()->resetColumns()->column('film_id')->fetchColumn(), false);
+foreach (array_chunk($ids, 100) as $chunk) {
+    foreach (Film::findAll(...$chunk) as $film) {
+        // ...
+    }
+}
+
 ### Binary UUIDs on SQLite
 
 SQLite gives each value its own storage class, and never considers a TEXT value equal to a BLOB with the

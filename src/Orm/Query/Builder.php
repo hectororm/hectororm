@@ -371,6 +371,11 @@ class Builder extends QueryBuilder
     /**
      * Iterate over the result set lazily.
      *
+     * Rows are fetched as the iteration advances: the result stays active on the connection until the
+     * collection is exhausted or released. Meanwhile, with unbuffered MySQL queries, any other query on
+     * that connection fails; on SQLite, rows written through that connection may or may not be returned.
+     * Use all() to read the whole result first.
+     *
      * @return LazyCollection<T>
      * @throws OrmException
      */
@@ -381,6 +386,11 @@ class Builder extends QueryBuilder
 
     /**
      * Process results in chunks.
+     *
+     * In lazy mode, the callback runs while the result of yield() is active on the connection, with the
+     * same constraints. With unbuffered MySQL queries, a callback that queries that connection (e.g. with
+     * Collection::load()) fails: use lazy: false or chunkPaginate(), which read each chunk entirely
+     * before calling the callback.
      *
      * @param int $limit Number of rows per chunk.
      * @param callable $callback Function to call for each chunk (receives a Collection<T>).
@@ -429,6 +439,9 @@ class Builder extends QueryBuilder
      * The callback receives a `Collection<T>` of entities first, then the
      * full `PaginationInterface` (for access to `getTotal()` and friends).
      * Returning `false` stops iteration early.
+     *
+     * Each page is read entirely before the callback runs, so the callback can query the same
+     * connection, including with unbuffered MySQL queries.
      *
      * The builder's `limit()` is honored as a global bound across pages
      * (see `QueryBuilder::doChunkPaginate()`).

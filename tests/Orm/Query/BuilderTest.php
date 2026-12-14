@@ -39,6 +39,9 @@ use Hector\Query\Component\Conditions;
 use Hector\Query\Component\Limit;
 use Hector\Query\Component\Order;
 use InvalidArgumentException;
+use PDO;
+use Pdo\Mysql;
+use PDOException;
 
 class BuilderTest extends AbstractTestCase
 {
@@ -516,6 +519,33 @@ class BuilderTest extends AbstractTestCase
         );
 
         $this->assertSame(50, $loaded);
+    }
+
+    public function testChunkCallbackQueryingAnUnbufferedConnection(): void
+    {
+        $pdo = $this->getOrm()->getConnection()->getPdo();
+        $attribute = PHP_VERSION_ID >= 80400 ? Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+        $loaded = 0;
+        $callback = function (Collection $films) use (&$loaded): void {
+            $films->load(['language']);
+            $loaded += count($films);
+        };
+
+        $pdo->setAttribute($attribute, false);
+        try {
+            Film::query()->limit(3)->chunk(1, $callback, lazy: false);
+            $this->assertSame(3, $loaded);
+
+            Film::query()->limit(3)->chunkPaginate(new OffsetPaginationRequest(perPage: 1), $callback);
+            $this->assertSame(6, $loaded);
+
+            // The lazy chunk keeps its result active while the callback runs.
+            $this->expectException(PDOException::class);
+            $this->expectExceptionMessage('unbuffered queries are active');
+            Film::query()->limit(3)->chunk(1, $callback);
+        } finally {
+            $pdo->setAttribute($attribute, true);
+        }
     }
 
     public function testYield(): void
