@@ -17,6 +17,7 @@ namespace Hector\Orm\Pagination;
 
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Query\Builder;
+use Hector\Query\Component\Order;
 use Hector\Query\QueryBuilder;
 use Hector\Query\Statement\Expression;
 use Hector\Query\Statement\Quoted;
@@ -43,6 +44,14 @@ use Hector\Query\Statement\Quoted;
 trait OptimizedFetchTrait
 {
     private bool $optimized = false;
+
+    protected function extractColumnOrderItems(Order $order): array
+    {
+        /** @var Builder $builder */
+        $builder = $this->builder;
+
+        return parent::extractColumnOrderItems($builder->resolveSelectOrder($order, forPagination: true));
+    }
 
     /**
      * Fetch items using optimized derived-table pagination.

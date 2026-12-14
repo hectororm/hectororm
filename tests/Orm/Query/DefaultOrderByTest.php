@@ -16,11 +16,13 @@ namespace Hector\Orm\Tests\Query;
 
 use Hector\Connection\Connection;
 use Hector\Connection\Log\Logger;
+use Hector\Orm\Attributes\HasMany;
 use Hector\Orm\Attributes\OrderBy;
 use Hector\Orm\Attributes\Table;
 use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\MagicEntity;
 use Hector\Orm\Orm;
+use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Schema\Generator\Sqlite;
 use PHPUnit\Framework\TestCase;
 
@@ -37,6 +39,7 @@ class DefaultOrderByTest extends TestCase
         $this->logger = new Logger();
         $connection = new Connection('sqlite::memory:', logger: $this->logger);
         $connection->execute('CREATE TABLE product (id INTEGER PRIMARY KEY, sku TEXT NOT NULL)');
+        $connection->execute("INSERT INTO product VALUES (1, 'B'), (2, 'A'), (3, 'A')");
         new Orm($connection, (new Sqlite($connection))->generateSchemas('main'));
     }
 
@@ -66,6 +69,35 @@ class DefaultOrderByTest extends TestCase
         $this->assertStringEndsWith('ORDER BY id ASC', $this->lastStatement());
     }
 
+    public function testRelationshipOrderReplacesTargetDefaults(): void
+    {
+        OrderedProduct::query()->with(['variants'])->all();
+
+        $this->assertStringEndsWith('ORDER BY id ASC', $this->lastStatement());
+    }
+
+    public function testCursorPaginationUsesBothDefaultColumns(): void
+    {
+        $builder = OrderedMagicProduct::query();
+        $first = $builder->paginate(new CursorPaginationRequest(perPage: 1), optimized: true);
+        $this->assertEquals(['sku' => 'A', 'id' => 3], $first->getNextPosition());
+
+        $second = $builder->paginate($first->createNavigator()->getNextRequest(), optimized: true);
+        $this->assertSame(2, (int)$second->getItems()[0]->id);
+    }
+
+    public function testDefaultOrderDoesNotLeakIntoWrites(): void
+    {
+        $builder = OrderedProduct::query();
+        $builder->all();
+
+        $builder->update(['sku' => 'C']);
+        $this->assertStringNotContainsString('ORDER BY', $this->lastStatement());
+
+        $builder->delete();
+        $this->assertStringNotContainsString('ORDER BY', $this->lastStatement());
+    }
+
     private function lastStatement(): string
     {
         $logs = $this->logger->getLogs();
@@ -76,6 +108,7 @@ class DefaultOrderByTest extends TestCase
 
 #[Table('product', 'main')]
 #[OrderBy('sku', 'ASC')]
+#[HasMany(OrderedMagicProduct::class, 'variants', ['sku' => 'sku'], orderBy: ['id' => 'ASC'])]
 class OrderedProduct extends Entity
 {
     public ?int $id = null;

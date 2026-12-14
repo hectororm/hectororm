@@ -16,6 +16,7 @@ namespace Hector\Orm\Entity;
 
 use Hector\Orm\Attributes\Type;
 use Hector\Orm\Attributes\Hidden;
+use Hector\Orm\Attributes\OrderBy;
 use Hector\Orm\Attributes\Primary;
 use Hector\Orm\Attributes\Version;
 use DateTimeZone;
@@ -77,6 +78,7 @@ class ReflectionEntity
     private ?array $primaryColumns;
     private array $types;
     private array $hidden;
+    private array $orderBy;
     private ?string $version;
 
     /** @var WeakReference<Orm>|null ORM which resolved the table, the version column check and the storage types */
@@ -125,6 +127,7 @@ class ReflectionEntity
         $this->primaryColumns = $this->retrievePrimary();
         $this->types = $this->retrieveTypes();
         $this->hidden = $this->retrieveHidden();
+        $this->orderBy = $this->retrieveOrderBy();
         $this->version = $this->retrieveVersion();
     }
 
@@ -144,6 +147,7 @@ class ReflectionEntity
             'primaryColumns' => $this->primaryColumns,
             'types' => $this->types,
             'hidden' => $this->hidden,
+            'orderBy' => $this->orderBy,
             'version' => $this->version,
         ];
     }
@@ -165,6 +169,7 @@ class ReflectionEntity
         $this->primaryColumns = $data['primaryColumns'] ?? null;
         $this->types = $data['types'] ?? [];
         $this->hidden = $data['hidden'] ?? [];
+        $this->orderBy = $data['orderBy'] ?? $this->retrieveOrderBy();
         $this->version = $data['version'] ?? null;
     }
 
@@ -228,6 +233,27 @@ class ReflectionEntity
         } while ($reflectionClass = $reflectionClass->getParentClass());
 
         return $hidden;
+    }
+
+    /**
+     * The nearest class declaring a default order supplies the entire list.
+     *
+     * @return list<array{string, ?string}>
+     */
+    protected function retrieveOrderBy(): array
+    {
+        $reflectionClass = $this->getClass();
+        do {
+            $attributes = $reflectionClass->getAttributes(OrderBy::class, ReflectionAttribute::IS_INSTANCEOF);
+        } while ([] === $attributes && $reflectionClass = $reflectionClass->getParentClass());
+
+        $orderBy = [];
+        foreach ($attributes as $attribute) {
+            $order = $attribute->newInstance();
+            $orderBy[] = [$order->column, $order->order];
+        }
+
+        return $orderBy;
     }
 
     /**
@@ -532,6 +558,12 @@ class ReflectionEntity
     public function getHidden(): array
     {
         return $this->hidden;
+    }
+
+    /** @return list<array{string, ?string}> */
+    public function getOrderBy(): array
+    {
+        return $this->orderBy;
     }
 
     /**

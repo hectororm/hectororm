@@ -31,7 +31,9 @@ use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\OffsetPaginationRequest;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Pagination\Request\RangePaginationRequest;
+use Hector\Query\Component\Order;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Select;
 use Hector\Query\Statement\Quoted;
 use Hector\Query\Statement\Row;
 use Hector\Query\Statement\SqlFunction;
@@ -75,6 +77,38 @@ class Builder extends QueryBuilder
     public function getEntityClass(): string
     {
         return $this->entityClass;
+    }
+
+    protected function makeSelect(): Select
+    {
+        $select = parent::makeSelect();
+        $select->order = $this->resolveSelectOrder($select->order);
+
+        return $select;
+    }
+
+    /**
+     * Apply defaults only to reads, leaving the builder's explicit order untouched.
+     *
+     * @internal
+     */
+    public function resolveSelectOrder(Order $order, bool $forPagination = false): Order
+    {
+        if (0 !== count($order) || [] === ($defaults = $this->entityReflection->getOrderBy())) {
+            return $order;
+        }
+
+        $order = new Order($this);
+        foreach ($defaults as [$column, $direction]) {
+            $quoted = new Quoted(static::FROM_ALIAS . '.' . $column);
+            // Cursor keys must be strings. Otherwise let the SELECT quote for its driver.
+            if (true === $forPagination) {
+                $quoted = $quoted->getStatement($this->getBindParams(), $this->connection->getDriverInfo());
+            }
+            $order->orderBy($quoted, $direction);
+        }
+
+        return $order;
     }
 
     /**
