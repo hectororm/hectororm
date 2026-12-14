@@ -395,6 +395,42 @@ class QueryBuilderTest extends TestCase
         $this->assertContains("Bar", $result);
     }
 
+    public static function fetchGeneratorProvider(): iterable
+    {
+        yield 'rows' => [false];
+        yield 'second column' => [true];
+    }
+
+    /**
+     * @dataProvider fetchGeneratorProvider
+     */
+    public function testFirstResultDoesNotRequireFetchingAllRows(bool $column): void
+    {
+        $connection = new Connection('sqlite::memory:');
+        $connection->execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
+        $connection->execute('INSERT INTO items VALUES (1), (2), (3), (4), (5)');
+        $calls = 0;
+        $connection->getPdo()->sqliteCreateFunction('observe', static function (int $id) use (&$calls): string {
+            ++$calls;
+
+            return 'item-' . $id;
+        }, 1);
+
+        $builder = (new QueryBuilder($connection))
+            ->from('items')
+            ->column('id')
+            ->column('observe(id)', 'label')
+            ->where('id', '>', 1)
+            ->orderBy('id');
+        $results = $column ? $builder->fetchColumn(1) : $builder->fetchAll();
+
+        $this->assertSame(0, $calls);
+        $first = $results->current();
+        $this->assertSame('item-2', $column ? $first : $first['label']);
+        // Allow the driver to read ahead, but not to evaluate all four matching rows.
+        $this->assertLessThan(4, $calls);
+    }
+
     public function testSelect(): void
     {
         $reflectionMethod = new ReflectionMethod(QueryBuilder::class, 'makeSelect');
