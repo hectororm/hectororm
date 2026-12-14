@@ -140,7 +140,7 @@ class OrmFactory
      */
     public static function schemaContainer(Connection $connection, string ...$schemas): SchemaContainer
     {
-        $driver = $connection->getDriverName();
+        $driver = $connection->getDriverInfo()->getDriver();
         $generator = match ($driver) {
             'mysql', 'mariadb', 'vitess' => new MySQL($connection),
             'sqlite' => new Sqlite($connection),
