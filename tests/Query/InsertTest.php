@@ -61,6 +61,17 @@ class InsertTest extends TestCase
         );
     }
 
+    public function testGetStatementRejectsIterableValue(): void
+    {
+        $insert = new Insert();
+        $insert->from('invoice');
+        $insert->assign('metadata', ['po' => 'X']);
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $insert->getStatement(new BindParamList());
+    }
+
     public function testGetStatementRejectsArithmeticValue(): void
     {
         $insert = new Insert();

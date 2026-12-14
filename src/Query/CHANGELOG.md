@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- INSERT and UPDATE now reject iterable assignment values instead of rendering them as SQL lists (#233)
+
 ## [1.7.0] - 2026-12-13
 
 ### Added
