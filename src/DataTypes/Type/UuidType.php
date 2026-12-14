@@ -17,6 +17,7 @@ namespace Hector\DataTypes\Type;
 use Hector\DataTypes\Exception\ValueException;
 use Hector\DataTypes\ExpectedType;
 use InvalidArgumentException;
+use PDO;
 use Stringable;
 
 class UuidType extends AbstractType
@@ -32,6 +33,14 @@ class UuidType extends AbstractType
         }
 
         $this->storage = $storage;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getBindingType(): ?int
+    {
+        return 'binary' === $this->storage ? PDO::PARAM_LOB : null;
     }
 
     /**

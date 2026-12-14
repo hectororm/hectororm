@@ -28,6 +28,7 @@ use Hector\Orm\Exception\OptimisticLockException;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Orm;
 use Hector\Orm\Query\Builder;
+use Hector\Orm\Query\Statement\BoundValue;
 use Hector\Orm\Relationship\Relationships;
 use Hector\Query\Statement\Increment;
 use Hector\Query\Statement\Quoted;
@@ -653,18 +654,26 @@ abstract class AbstractMapper implements Mapper
     }
 
     /**
-     * Build array of [Quoted column, value] tuples for driver-aware quoting.
+     * Apply column quoting and binding types only when building SQL, after change detection.
      *
      * @param array $values Associative array of column name => value
      *
      * @return array<array{Quoted, mixed}>
+     * @throws OrmException
      */
     protected function quotedTuples(array $values): array
     {
-        return array_map(
-            fn(string $column, mixed $value): array => [new Quoted($column), $value],
-            array_keys($values),
-            array_values($values),
-        );
+        $tuples = [];
+        foreach ($values as $column => $value) {
+            $column = (string)$column;
+            $bindingType = is_scalar($value) ? $this->reflection->getType($column)->getBindingType() : null;
+            if (null !== $bindingType) {
+                $value = new BoundValue($value, $bindingType);
+            }
+
+            $tuples[] = [new Quoted($column), $value];
+        }
+
+        return $tuples;
     }
 }

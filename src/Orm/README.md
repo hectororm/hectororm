@@ -41,3 +41,17 @@ values and version in memory with stale data or hide a conflict on a save withou
 ```php
 $connection->transaction(fn() => $article->save());
 ```
+
+### Binary UUIDs in SQLite conditions
+
+The ORM saves `UuidType` and `RamseyUuidType` values mapped with `storage: 'binary'` as 16-byte BLOBs.
+In a raw query builder condition, a PHP string is bound as TEXT. SQLite does not consider it equal
+to a BLOB with the same bytes. Bind the bytes explicitly with `PDO::PARAM_LOB`:
+
+```php
+use Hector\Connection\Bind\BindParam;
+use Hector\DataTypes\Type\UuidType;
+
+$bytes = (new UuidType('binary'))->toSchema('b40c5c6a-e2a4-4b5c-990b-5feacdbdbe61');
+$token = Token::query()->where('uuid', new BindParam('uuid', $bytes, PDO::PARAM_LOB))->get();
+```

@@ -43,6 +43,7 @@ class UuidStorageTest extends TestCase
             'CREATE TABLE tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid BLOB NOT NULL UNIQUE, '
             . 'canonical TEXT, hexadecimal TEXT)'
         );
+        $this->connection->execute('CREATE TABLE links (id BLOB PRIMARY KEY, "target-id" BLOB, label TEXT)');
         new Orm($this->connection, (new Sqlite($this->connection))->generateSchemas('main'));
     }
 
@@ -103,6 +104,27 @@ class UuidStorageTest extends TestCase
         $this->expectExceptionMessage('UNIQUE constraint failed: tokens.uuid');
         $copy->save();
     }
+
+    public function testUpdateBindsBinaryKeyAndNullableAssignmentSeparately(): void
+    {
+        $link = new UuidLink();
+        $link->id = self::UUID;
+        $link->label = '0123456789abcdef';
+        $link->save();
+
+        $link->{'target-id'} = 'a8184128-7427-48e0-b37d-f7d4891012c6';
+        $link->save();
+        $this->assertSame('a8184128-7427-48e0-b37d-f7d4891012c6', $link->{'target-id'});
+        $this->assertFalse($link->isAltered());
+        $this->assertSame(
+            ['target' => 'blob', 'label' => 'text'],
+            $this->connection->fetchOne('SELECT typeof("target-id") AS target, typeof(label) AS label FROM links')
+        );
+
+        $link->{'target-id'} = null;
+        $link->save();
+        $this->assertNull($link->{'target-id'});
+    }
 }
 
 #[Table('tokens', 'main')]
@@ -118,5 +140,12 @@ class UuidToken extends MagicEntity
 #[Type('canonical', RamseyUuidType::class, storage: 'string')]
 #[Type('hexadecimal', RamseyUuidType::class, storage: 'hexadecimal')]
 class RamseyUuidToken extends MagicEntity
+{
+}
+
+#[Table('links', 'main')]
+#[Type('id', UuidType::class, storage: 'binary')]
+#[Type('target-id', UuidType::class, storage: 'binary')]
+class UuidLink extends MagicEntity
 {
 }
