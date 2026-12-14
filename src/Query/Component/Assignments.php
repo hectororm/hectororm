@@ -16,7 +16,9 @@ namespace Hector\Query\Component;
 
 use Hector\Connection\Bind\BindParamList;
 use Hector\Connection\Driver\DriverInfo;
+use Hector\Query\Statement\AssignmentValueInterface;
 use Hector\Query\StatementInterface;
+use InvalidArgumentException;
 
 class Assignments extends AbstractComponent
 {
@@ -88,6 +90,19 @@ class Assignments extends AbstractComponent
             }
             $this->assignment($column, $value);
         }
+    }
+
+    /** @inheritDoc */
+    protected function getSubStatementValue(
+        mixed $value,
+        BindParamList $bindParams,
+        ?DriverInfo $driverInfo = null,
+    ): ?string {
+        if (is_iterable($value) && !$value instanceof StatementInterface && !$value instanceof AssignmentValueInterface) {
+            throw new InvalidArgumentException('An iterable cannot be used as an assignment value');
+        }
+
+        return parent::getSubStatementValue($value, $bindParams, $driverInfo);
     }
 
     /**
