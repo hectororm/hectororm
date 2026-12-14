@@ -12,6 +12,8 @@
 
 namespace Hector\Orm\Tests\Mapper;
 
+use Hector\Orm\Attributes\Table;
+use Hector\Orm\Entity\Entity;
 use Hector\Orm\Mapper\GenericMapper;
 use Hector\Orm\Tests\AbstractTestCase;
 use Hector\Orm\Tests\Fake\Entity\Film;
@@ -47,6 +49,37 @@ class GenericMapperTest extends AbstractTestCase
         $mapper = new GenericMapper(Film::class, $this->getOrm()->getStorage());
         $entity = new Language();
         $mapper->hydrateEntity($entity, ['author_id' => 1]);
+    }
+
+    public function testSavePreservesUnmappedColumns(): void
+    {
+        $connection = $this->getOrm()->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $connection->execute(
+                "INSERT INTO film (title, description, language_id, length) VALUES ('Original', 'Summary', 1, 90)"
+            );
+            $id = (int)$connection->getLastInsertId();
+            $film = PartiallyMappedFilm::findOrFail($id);
+            $this->assertFalse($film->isAltered());
+            $film->save();
+
+            $query = 'SELECT title, description, length FROM film WHERE film_id = ?';
+            $row = $connection->fetchOne($query, [$id]);
+            $this->assertSame(90, (int)$row['length']);
+
+            $film->title = 'Revised';
+            $film->description = null;
+            $film->save();
+
+            $row = $connection->fetchOne($query, [$id]);
+            $this->assertSame('Revised', $row['title']);
+            $this->assertNull($row['description']);
+            $this->assertSame(90, (int)$row['length']);
+        } finally {
+            $connection->rollBack();
+        }
     }
 
     public function testCollectEntity(): void
@@ -119,4 +152,12 @@ class GenericMapperTest extends AbstractTestCase
         $entity = new Language();
         $mapper->collectEntity($entity);
     }
+}
+
+#[Table('film')]
+class PartiallyMappedFilm extends Entity
+{
+    public ?int $film_id = null;
+    public string $title;
+    public ?string $description = null;
 }

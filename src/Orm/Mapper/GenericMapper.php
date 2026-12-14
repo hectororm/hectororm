@@ -73,6 +73,20 @@ class GenericMapper extends AbstractMapper
     /**
      * @inheritDoc
      */
+    public function getEntityAlteration(Entity $entity, ?array $columns = null): array
+    {
+        $columns ??= $this->reflection->getTable()->getColumnsName();
+        $class = $this->reflection->getClass();
+
+        // An absent property cannot express a change, unlike a mapped property set to null.
+        $columns = array_filter($columns, static fn(string $column): bool => $class->hasProperty($column));
+
+        return parent::getEntityAlteration($entity, array_values($columns));
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function collectEntity(Entity $entity, ?array $columns = null): array
     {
         $this->assertEntityType($entity, $this->reflection->class);
