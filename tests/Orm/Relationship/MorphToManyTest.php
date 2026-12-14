@@ -154,6 +154,27 @@ class MorphToManyTest extends TestCase
         $this->assertSame([2], $this->ids(MVideo::find(2)->tags));
     }
 
+    public function testHeldCollectionKeepsTrackingChangesAfterAReattachment(): void
+    {
+        $tag = MArticle::find(2)->tags[0];
+        $video = MVideo::find(2);
+        $tags = $video->tags;
+        $tags[] = $tag;
+        $video->save();
+
+        $this->assertSame($tags, $video->tags);
+        $this->assertSame('video', $tags[0]->getPivot()->getKeys()['taggable_type']);
+        $this->assertSame('article', $tag->getPivot()->getKeys()['taggable_type']);
+
+        $tags[] = MTag::find(4);
+        $video->save();
+
+        $this->assertSame($tags, $video->tags);
+        $this->assertSame([2, 4], $this->ids($tags));
+        $this->assertSame([2, 4], $this->ids(MVideo::find(2)->tags));
+        $this->assertSame([2], $this->ids(MArticle::find(2)->tags));
+    }
+
     public function testNewEntityIsLinkedWithTheDiscriminator(): void
     {
         $video = new MVideo();

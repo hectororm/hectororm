@@ -229,6 +229,7 @@ abstract class AbstractMapper implements Mapper
         $this->hydrateEntity($entity, $data);
         $this->updateOriginalData($entity, $data, true);
         $this->updatePivotData($entity, $data);
+        $entity->getPivot()?->setTable($builder->pivotTable);
         $this->storage->attach($entity);
 
         // With
@@ -262,6 +263,7 @@ abstract class AbstractMapper implements Mapper
                 $this->hydrateEntity($entity, $data);
                 $this->updateOriginalData($entity, $data, true);
                 $this->updatePivotData($entity, $data);
+                $entity->getPivot()?->setTable($builder->pivotTable);
                 $this->storage->attach($entity);
 
                 yield $entity;

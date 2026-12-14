@@ -100,13 +100,17 @@ class ManyToManyTest extends AbstractTestCase
         );
     }
 
-    public function testGroupedRelationshipOmitsPivotExtras(): void
+    public static function groupedProvider(): iterable
     {
-        $connection = $this->getOrm()->getConnection();
-        if ('mysql' !== $connection->getDriverInfo()->getDriver()) {
-            $this->markTestSkipped('MariaDB does not infer functional dependence under ONLY_FULL_GROUP_BY');
-        }
+        yield 'relationship' => [true];
+        yield 'builder' => [false];
+    }
 
+    /**
+     * @dataProvider groupedProvider
+     */
+    public function testGroupedRowsOnlySelectTheOwnerKey(bool $declared): void
+    {
         // Many payments share a customer/staff pair: a grouped row stands for all of them.
         $relationship = new ManyToMany(
             'staffs',
@@ -116,19 +120,30 @@ class ManyToManyTest extends AbstractTestCase
             ['customer_id' => 'customer_id'],
             ['staff_id' => 'staff_id']
         );
-        $relationship->groupBy('main.staff_id')->groupBy('customer_id');
+        $group = function (ManyToMany|Builder $query): void {
+            // Every selected column is grouped: MariaDB does not infer functional dependence.
+            foreach ($this->getOrm()->getSchemaContainer()->getTable('staff')->getColumnsName() as $column) {
+                $query->groupBy('main.' . $column);
+            }
+            $query->groupBy('customer_id');
+        };
+        true === $declared && $group($relationship);
+
+        $connection = $this->getOrm()->getConnection();
         $sqlMode = $connection->fetchOne('SELECT @@SESSION.sql_mode AS sql_mode')['sql_mode'];
         $connection->execute("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ONLY_FULL_GROUP_BY')");
 
         try {
-            $staffs = $relationship->getBuilder(Customer::find(1))->all();
+            $builder = $relationship->getBuilder(Customer::find(1));
+            false === $declared && $group($builder);
+            $staffs = $builder->all();
         } finally {
             $connection->execute('SET SESSION sql_mode = ?', [$sqlMode]);
         }
 
         $this->assertCount(2, $staffs);
         foreach ($staffs as $staff) {
-            $this->assertEquals(['customer_id' => 1, 'staff_id' => $staff->staff_id], $staff->getPivot()->getKeys());
+            $this->assertEquals(['customer_id' => 1], $staff->getPivot()->getKeys());
             $this->assertSame([], $staff->getPivot()->getData());
         }
     }

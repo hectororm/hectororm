@@ -32,6 +32,7 @@ use Hector\Pagination\Request\OffsetPaginationRequest;
 use Hector\Pagination\Request\PaginationRequestInterface;
 use Hector\Pagination\Request\RangePaginationRequest;
 use Hector\Query\QueryBuilder;
+use Hector\Query\Select;
 use Hector\Query\Statement\Quoted;
 use Hector\Query\Statement\Row;
 use Hector\Query\Statement\SqlFunction;
@@ -53,6 +54,13 @@ class Builder extends QueryBuilder
     private ReflectionEntity $entityReflection;
     /** @var array<string,mixed> Relations to eager‑load. */
     public array $with = [];
+    /**
+     * @var string|null Pivot table the pivot columns are read from.
+     * @internal
+     */
+    public ?string $pivotTable = null;
+    /** @var array<string,StatementInterface|string> Columns of a single pivot row, by alias. */
+    private array $pivotRowColumns = [];
 
     /**
      * EntityQuery constructor.
@@ -172,6 +180,54 @@ class Builder extends QueryBuilder
         $this->column($column, $alias);
 
         return $this;
+    }
+
+    /**
+     * Add a pivot column to the SELECT list as long as a row is a single pivot row.
+     *
+     * A grouped or distinct row stands for several pivot rows: the column then has no single value, and
+     * selecting it would change the rows returned or break the grouping.
+     *
+     * @param StatementInterface|string $column Column name in the pivot table.
+     * @param string $alias Alias to use for the column.
+     *
+     * @return static
+     * @internal
+     */
+    public function withPivotRowColumn(StatementInterface|string $column, string $alias): static
+    {
+        $this->pivotRowColumns[$alias] = $column;
+
+        return $this;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function resetColumns(): static
+    {
+        $this->pivotRowColumns = [];
+
+        return parent::resetColumns();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    protected function makeSelect(): Select
+    {
+        $select = parent::makeSelect();
+
+        // A grouped or distinct row is not a single pivot row
+        if (true === $this->distinct || 0 !== count($this->group)) {
+            return $select;
+        }
+
+        foreach ($this->pivotRowColumns as $alias => $column) {
+            $select->column($column, $alias);
+        }
+
+        return $select;
     }
 
     /**
