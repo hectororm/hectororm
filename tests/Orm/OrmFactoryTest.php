@@ -66,6 +66,16 @@ class OrmFactoryTest extends TestCase
         $this->assertInstanceOf(Orm::class, $orm);
     }
 
+    public function testOrmWithSqlite(): void
+    {
+        $connection = new Connection('sqlite::memory:');
+        $connection->execute('CREATE TABLE invoice (invoice_id INTEGER PRIMARY KEY, number TEXT NOT NULL)');
+
+        $orm = OrmFactory::orm(['schemas' => ['main']], $connection);
+
+        $this->assertSame('invoice', $orm->getSchemaContainer()->getTable('invoice', 'main')->getName());
+    }
+
     public function testConnectionForwardsOptions(): void
     {
         $connection = OrmFactory::connection([

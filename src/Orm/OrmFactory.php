@@ -22,6 +22,7 @@ use Hector\Connection\Log\Logger;
 use Hector\Orm\Exception\OrmException;
 use Hector\Schema\Exception\SchemaException;
 use Hector\Schema\Generator\MySQL;
+use Hector\Schema\Generator\Sqlite;
 use Hector\Schema\Schema;
 use Hector\Schema\SchemaContainer;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -134,11 +135,17 @@ class OrmFactory
      * @param string ...$schemas
      *
      * @return SchemaContainer
+     * @throws OrmException
      * @throws SchemaException
      */
     public static function schemaContainer(Connection $connection, string ...$schemas): SchemaContainer
     {
-        $generator = new MySQL($connection);
+        $driver = $connection->getDriverName();
+        $generator = match ($driver) {
+            'mysql', 'mariadb', 'vitess' => new MySQL($connection),
+            'sqlite' => new Sqlite($connection),
+            default => throw new OrmException(sprintf('Unsupported schema driver "%s"', $driver)),
+        };
 
         return $generator->generateSchemas(...$schemas);
     }
