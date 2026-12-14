@@ -67,18 +67,20 @@ foreach (array_chunk($ids, 100) as $chunk) {
         // ...
     }
 }
+```
 
 ### Binary UUIDs on SQLite
 
 SQLite gives each value its own storage class, and never considers a TEXT value equal to a BLOB with the
-same bytes. By default, the ORM binds a `UuidType` or `RamseyUuidType` value mapped with `storage: 'binary'`
-as TEXT. A UUID read from a BLOB written by another tool can then be saved on a second row despite a
-`UNIQUE` constraint.
+same bytes. The `bindAsBlob` argument of a `UuidType` or `RamseyUuidType` mapped with `storage: 'binary'`
+chooses how the ORM binds its values:
 
-Add `bindAsBlob: true` to bind these values as BLOBs (`PDO::PARAM_LOB`) in every query the ORM builds from
-the mapped column: inserts, updates, deletes, refreshes, `find()` and `findAll()`, relationship and pivot
-queries, and cursor pagination. Declare it on every column holding the UUID, foreign keys and pivot columns
-included:
+- `bindAsBlob: false` binds them as TEXT, like the previous versions. A UUID read from a BLOB written by
+  another tool can then be saved on a second row despite a `UNIQUE` constraint.
+- `bindAsBlob: true` binds them as BLOBs (`PDO::PARAM_LOB`) in every query the ORM builds from the mapped
+  column: inserts, updates, deletes, refreshes, `find()` and `findAll()`, relationship queries (keys, pivot
+  keys and polymorphic discriminators) and cursor pagination. Declare it on every column holding the UUID,
+  foreign keys and pivot columns included.
 
 ```php
 use Hector\DataTypes\Type\UuidType;
@@ -88,41 +90,52 @@ use Hector\Orm\Attributes as Orm;
 class Token extends MagicEntity {}
 ```
 
-The option has no effect with another storage, and is not needed with MySQL or MariaDB, which compare a
-`BINARY(16)` column to the bound bytes either way. BLOB binding is planned to become the default in 2.0.
+Binary storage without `bindAsBlob` is deprecated and triggers an `E_USER_DEPRECATED`: it binds as TEXT in
+1.x and as BLOB in 2.0. The argument has no effect with another storage. MySQL and MariaDB compare a
+`BINARY(16)` column to the bound bytes either way.
 
-#### Convert existing values first
+A custom type asks for a binding type by implementing `MappedBindingTypeInterface`. Returning one from
+`getBindingType()` only is deprecated: it is ignored in 1.x and applied in 2.0. The discriminator of a
+`MorphToMany` pivot belongs to no mapped column and is bound as written.
 
-Enabling the option on a database still holding TEXT values is not supported. The entity no longer matches
-these rows: `find()` returns `null`, `save()` throws `Unable to refresh a non-existing entity` and `delete()`
+#### Convert existing values before passing `true`
+
+Passing `true` on a database still holding TEXT values is not supported. The entity no longer matches these
+rows: `find()` returns `null`, `save()` throws `Unable to refresh a non-existing entity` and `delete()`
 removes nothing. If the same bytes also exist as a BLOB, that other row is updated or deleted instead. The
 ORM cannot tell the two apart: PDO returns the same PHP string for both.
 
-Before enabling the option, convert every mapped binary column in a single transaction:
+Convert every mapped binary column first, in one transaction, each referencing column before the key it
+references:
 
-```sql
-BEGIN;
-PRAGMA defer_foreign_keys = ON;
-UPDATE token SET uuid = CAST(uuid AS BLOB) WHERE typeof(uuid) = 'text';
-UPDATE token_role SET token_uuid = CAST(token_uuid AS BLOB) WHERE typeof(token_uuid) = 'text';
-COMMIT;
+```php
+$connection->transaction(function (Connection $connection): void {
+    $connection->execute('PRAGMA defer_foreign_keys = ON');
+    $connection->execute(
+        "UPDATE token_role SET token_uuid = CAST(token_uuid AS BLOB) WHERE typeof(token_uuid) = 'text'"
+    );
+    $connection->execute("UPDATE token SET uuid = CAST(uuid AS BLOB) WHERE typeof(uuid) = 'text'");
+});
 ```
 
+- The order matters: `ON UPDATE SET NULL` and `ON UPDATE SET DEFAULT` run as soon as the key changes, even
+  deferred. Converting the key first would erase the links and still commit.
+- With `PRAGMA foreign_keys = ON`, `PRAGMA defer_foreign_keys = ON` postpones the foreign key check to the
+  commit. If a referencing column was left out, the commit fails with `FOREIGN KEY constraint failed` and
+  `transaction()` rolls everything back. In a SQL script, a failed `COMMIT` leaves the transaction open:
+  run `ROLLBACK`.
 - If a `PRIMARY KEY` or `UNIQUE` column holds the same bytes as both TEXT and BLOB, its statement fails with
-  `UNIQUE constraint failed` and changes no row. Choose which row to keep, then run it again.
-- With `PRAGMA foreign_keys = ON`, converting a key or a column referencing it on its own fails with
-  `FOREIGN KEY constraint failed`, whichever comes first. `PRAGMA defer_foreign_keys = ON` postpones the
-  check to `COMMIT`, which fails and rolls everything back if a referencing column was left out.
+  `UNIQUE constraint failed` and nothing is converted. Choose which row to keep, then run it again.
 
 #### Conditions written by hand
 
-A query builder condition is not tied to a mapped column, so a PHP string is bound as TEXT, with or without
-the option. Bind the bytes explicitly:
+A query builder condition is not tied to a mapped column, so a PHP string is bound as TEXT, whatever
+`bindAsBlob`. Bind the bytes explicitly:
 
 ```php
 use Hector\Connection\Bind\BindParam;
 use Hector\DataTypes\Type\UuidType;
 
-$bytes = (new UuidType('binary'))->toSchema('b40c5c6a-e2a4-4b5c-990b-5feacdbdbe61');
+$bytes = (new UuidType('binary', bindAsBlob: true))->toSchema('b40c5c6a-e2a4-4b5c-990b-5feacdbdbe61');
 $token = Token::query()->where('uuid', new BindParam('uuid', $bytes, PDO::PARAM_LOB))->get();
 ```

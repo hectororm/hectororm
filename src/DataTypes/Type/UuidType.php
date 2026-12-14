@@ -20,16 +20,19 @@ use InvalidArgumentException;
 use PDO;
 use Stringable;
 
-class UuidType extends AbstractType
+class UuidType extends AbstractType implements MappedBindingTypeInterface
 {
     private string $storage;
+    // Declared with a default: a type serialized before the option existed does not hold it.
+    private ?int $mappedBindingType = null;
 
     /**
      * @param string $storage binary, hexadecimal or string
-     * @param bool $bindAsBlob Bind binary values with PDO::PARAM_LOB instead of PDO::PARAM_STR, so that SQLite
-     *                         stores and compares them as BLOBs. Ignored for hexadecimal and string storage.
+     * @param bool|null $bindAsBlob True binds binary values with PDO::PARAM_LOB, so that SQLite stores and
+     *                              compares them as BLOBs; false with PDO::PARAM_STR. Null means false
+     *                              in 1.x and will mean true in 2.0. Ignored for hexadecimal and string storage.
      */
-    public function __construct(string $storage = 'string', private bool $bindAsBlob = false)
+    public function __construct(string $storage = 'string', ?bool $bindAsBlob = null)
     {
         $storage = strtolower($storage);
 
@@ -38,6 +41,23 @@ class UuidType extends AbstractType
         }
 
         $this->storage = $storage;
+
+        if ('binary' !== $storage) {
+            return;
+        }
+
+        if (null === $bindAsBlob) {
+            trigger_error(
+                'Using binary storage without $bindAsBlob is deprecated: '
+                . 'it binds values as TEXT in 1.x and as BLOB in 2.0. '
+                . 'Pass bindAsBlob: false to keep the current behavior.',
+                E_USER_DEPRECATED,
+            );
+        }
+
+        if (true === $bindAsBlob) {
+            $this->mappedBindingType = PDO::PARAM_LOB;
+        }
     }
 
     /**
@@ -45,7 +65,15 @@ class UuidType extends AbstractType
      */
     public function getBindingType(): ?int
     {
-        return 'binary' === $this->storage && true === $this->bindAsBlob ? PDO::PARAM_LOB : null;
+        return $this->getMappedBindingType();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getMappedBindingType(): ?int
+    {
+        return $this->mappedBindingType;
     }
 
     /**

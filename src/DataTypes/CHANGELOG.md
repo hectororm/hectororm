@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `bindAsBlob` option on `UuidType` and `RamseyUuidType` (e.g. `new UuidType('binary', bindAsBlob: true)`): `getBindingType()` then returns `PDO::PARAM_LOB` for binary storage, so that SQLite stores and compares the value as a BLOB. Disabled by default, where values are bound as strings as before; ignored for the other storages (#248)
+- `bindAsBlob` argument on `UuidType` and `RamseyUuidType`: `new UuidType('binary', bindAsBlob: true)` binds binary values with `PDO::PARAM_LOB`, so that SQLite stores and compares them as BLOBs; `false` keeps them bound as strings. The default remains `false` in 1.x; the argument is ignored for the other storages (#248)
+- Added `MappedBindingTypeInterface`, implemented by `UuidType`: `getMappedBindingType()` returns the `PDO::PARAM_*` type the ORM applies to the values of the columns mapped to the type, or `null`. It is the 1.x opt-in: `TypeInterface::getBindingType()` alone is not applied by the ORM (#248)
+
+### Deprecated
+
+- Using `UuidType` or `RamseyUuidType` with binary storage without `$bindAsBlob` triggers an `E_USER_DEPRECATED`: it currently binds values as TEXT, and will bind them as BLOB in 2.0 (#248)
 
 ## [1.7.0] - 2026-12-13
 

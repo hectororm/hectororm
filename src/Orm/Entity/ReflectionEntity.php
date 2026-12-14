@@ -20,6 +20,7 @@ use Hector\Orm\Attributes\Primary;
 use Hector\Orm\Attributes\Version;
 use DateTimeZone;
 use Exception;
+use Hector\DataTypes\Type\MappedBindingTypeInterface;
 use Hector\DataTypes\Type\StorageTimezoneAwareInterface;
 use Hector\DataTypes\Type\StringType;
 use Hector\DataTypes\Type\TypeInterface;
@@ -199,7 +200,23 @@ class ReflectionEntity
                     continue;
                 }
 
-                $types[$typeAttribute->column] = new $typeAttribute->type(...$typeAttribute->arguments);
+                $type = new $typeAttribute->type(...$typeAttribute->arguments);
+                if (null !== $type->getBindingType() && null === self::getMappedBindingType($type)) {
+                    trigger_error(
+                        sprintf(
+                            'Mapping column "%s" of "%s" to a type returning a binding type from getBindingType() '
+                            . 'only is deprecated: it is ignored in 1.x and applied in 2.0. Return it from '
+                            . '%s::getMappedBindingType() to apply it now, or return null '
+                            . 'to keep the current behavior.',
+                            $typeAttribute->column,
+                            $this->entity,
+                            MappedBindingTypeInterface::class,
+                        ),
+                        E_USER_DEPRECATED,
+                    );
+                }
+
+                $types[$typeAttribute->column] = $type;
             }
         } while ($reflectionClass = $reflectionClass->getParentClass());
 
@@ -606,8 +623,9 @@ class ReflectionEntity
     }
 
     /**
-     * Give the schema value of a column the binding type of its mapped type, to use it as a query value.
+     * Give the schema value of a column the binding type its mapped type opted in for, to use it as a query value.
      *
+     * Only a {@see MappedBindingTypeInterface} is honored: TypeInterface::getBindingType() alone is not applied.
      * A value with a binding type is no longer a scalar: do not compare it or use it as an array key.
      *
      * @param string $column
@@ -619,12 +637,20 @@ class ReflectionEntity
      */
     public function bindValue(string $column, mixed $value): mixed
     {
-        $bindingType = is_scalar($value) ? $this->getType($column)->getBindingType() : null;
+        $bindingType = is_scalar($value) ? self::getMappedBindingType($this->getType($column)) : null;
         if (null === $bindingType) {
             return $value;
         }
 
         return new BoundValue($value, $bindingType);
+    }
+
+    /**
+     * Get the binding type a mapped type opted in for.
+     */
+    private static function getMappedBindingType(TypeInterface $type): ?int
+    {
+        return $type instanceof MappedBindingTypeInterface ? $type->getMappedBindingType() : null;
     }
 
     /**

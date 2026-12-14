@@ -20,6 +20,7 @@ use Hector\DataTypes\Type\UuidType;
 use Hector\Orm\Attributes\Table;
 use Hector\Orm\Attributes\Type;
 use Hector\Orm\Entity\MagicEntity;
+use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Orm;
 use Hector\Schema\Generator\Sqlite;
 use PDOException;
@@ -60,17 +61,27 @@ class UuidStorageTest extends TestCase
         ];
     }
 
-    public static function defaultUuidTypes(): array
+    public static function textUuidTypes(): array
     {
         return [
-            'UuidType' => [DefaultUuidToken::class, self::UUID],
-            'RamseyUuidType' => [DefaultRamseyUuidToken::class, Uuid::fromString(self::UUID)],
+            'UuidType, bindAsBlob omitted' => [DefaultUuidToken::class, self::UUID],
+            'RamseyUuidType, bindAsBlob omitted' => [DefaultRamseyUuidToken::class, Uuid::fromString(self::UUID)],
+            'UuidType, bindAsBlob false' => [TextUuidToken::class, self::UUID],
+            'RamseyUuidType, bindAsBlob false' => [TextRamseyUuidToken::class, Uuid::fromString(self::UUID)],
         ];
     }
 
-    /** @dataProvider defaultUuidTypes */
-    public function testBinaryStorageIsBoundAsTextByDefault(string $class, string|UuidInterface $uuid): void
+    /** @dataProvider textUuidTypes */
+    public function testBinaryStorageIsBoundAsTextUnlessOptedIn(string $class, string|UuidInterface $uuid): void
     {
+        // Omitting bindAsBlob is deprecated: the notice is tested with the type.
+        set_error_handler(static fn(): bool => true, E_USER_DEPRECATED);
+        try {
+            ReflectionEntity::get($class);
+        } finally {
+            restore_error_handler();
+        }
+
         $this->saveAndCheckStorage(new $class(), $uuid, 'text');
     }
 
@@ -173,6 +184,22 @@ class DefaultUuidToken extends MagicEntity
 #[Type('canonical', RamseyUuidType::class, storage: 'string')]
 #[Type('hexadecimal', RamseyUuidType::class, storage: 'hexadecimal')]
 class DefaultRamseyUuidToken extends MagicEntity
+{
+}
+
+#[Table('tokens', 'main')]
+#[Type('uuid', UuidType::class, storage: 'binary', bindAsBlob: false)]
+#[Type('canonical', UuidType::class, storage: 'string')]
+#[Type('hexadecimal', UuidType::class, storage: 'hexadecimal')]
+class TextUuidToken extends MagicEntity
+{
+}
+
+#[Table('tokens', 'main')]
+#[Type('uuid', RamseyUuidType::class, storage: 'binary', bindAsBlob: false)]
+#[Type('canonical', RamseyUuidType::class, storage: 'string')]
+#[Type('hexadecimal', RamseyUuidType::class, storage: 'hexadecimal')]
+class TextRamseyUuidToken extends MagicEntity
 {
 }
 

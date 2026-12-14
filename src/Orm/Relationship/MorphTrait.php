@@ -46,7 +46,12 @@ trait MorphTrait
             $builder->resetWhere()->where($filters);
         }
 
-        return $builder->whereEquals($this->discriminator);
+        $discriminator = [];
+        foreach ($this->discriminator as $column => $value) {
+            $discriminator[$column] = $this->targetEntity->bindValue($column, $value);
+        }
+
+        return $builder->whereEquals($discriminator);
     }
 
     /**

@@ -92,9 +92,32 @@ class RamseyUuidTypeTest extends TestCase
 
     public function testBindingTypeIsBlobOnlyForOptedInBinaryStorage(): void
     {
-        $this->assertNull((new RamseyUuidType('binary'))->getBindingType());
-        $this->assertSame(PDO::PARAM_LOB, (new RamseyUuidType('binary', bindAsBlob: true))->getBindingType());
-        $this->assertNull((new RamseyUuidType('string', bindAsBlob: true))->getBindingType());
+        $this->assertSame(
+            PDO::PARAM_LOB,
+            (new RamseyUuidType('binary', bindAsBlob: true))->getMappedBindingType()
+        );
+        $this->assertNull((new RamseyUuidType('binary', bindAsBlob: false))->getMappedBindingType());
+        $this->assertNull((new RamseyUuidType('string', bindAsBlob: true))->getMappedBindingType());
+    }
+
+    public function testBinaryStorageWithoutBindAsBlobIsDeprecated(): void
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $severity, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+
+            return true;
+        }, E_USER_DEPRECATED);
+
+        try {
+            $type = new RamseyUuidType('binary');
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertCount(1, $deprecations);
+        $this->assertStringContainsString('bindAsBlob: false', $deprecations[0]);
+        $this->assertNull($type->getMappedBindingType());
     }
 
     public function testFromSchemaNullWithoutExpected(): void

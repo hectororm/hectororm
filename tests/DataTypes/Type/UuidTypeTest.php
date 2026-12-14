@@ -76,7 +76,7 @@ class UuidTypeTest extends TestCase
 
     public function testToSchemaWithBinaryFormat(): void
     {
-        $type = new UuidType('binary');
+        $type = new UuidType('binary', bindAsBlob: false);
 
         $this->assertEquals(
             hex2bin('a8184128742748e0b37df7d4891012c6'),
@@ -94,10 +94,85 @@ class UuidTypeTest extends TestCase
 
     public function testBindingTypeIsBlobOnlyForOptedInBinaryStorage(): void
     {
-        $this->assertNull((new UuidType('binary'))->getBindingType());
-        $this->assertSame(PDO::PARAM_LOB, (new UuidType('binary', bindAsBlob: true))->getBindingType());
-        $this->assertNull((new UuidType('hexadecimal', bindAsBlob: true))->getBindingType());
-        $this->assertNull((new UuidType('string', bindAsBlob: true))->getBindingType());
+        $type = new UuidType('binary', bindAsBlob: true);
+        $this->assertSame(PDO::PARAM_LOB, $type->getMappedBindingType());
+        $this->assertSame(PDO::PARAM_LOB, $type->getBindingType());
+
+        foreach ([['binary', false], ['hexadecimal', true], ['string', true], ['string', null]] as $arguments) {
+            $type = new UuidType(...$arguments);
+            $this->assertNull($type->getMappedBindingType());
+            $this->assertNull($type->getBindingType());
+        }
+    }
+
+    public function testBinaryStorageWithoutBindAsBlobIsDeprecatedAndStillBindsAsText(): void
+    {
+        $type = null;
+        $deprecations = $this->collectDeprecations(function () use (&$type): void {
+            $type = new UuidType('binary');
+        });
+
+        $this->assertCount(1, $deprecations);
+        $this->assertStringContainsString('BLOB in 2.0', $deprecations[0]);
+        $this->assertStringContainsString('bindAsBlob: false', $deprecations[0]);
+        $this->assertNull($type->getMappedBindingType());
+        $this->assertNull($type->getBindingType());
+    }
+
+    public static function notDeprecatedArguments(): array
+    {
+        return [
+            'binary, true' => ['binary', true],
+            'binary, false' => ['binary', false],
+            'hexadecimal' => ['hexadecimal'],
+            'string' => ['string'],
+            'default' => [],
+        ];
+    }
+
+    /** @dataProvider notDeprecatedArguments */
+    public function testExplicitBindingAndOtherStoragesAreNotDeprecated(mixed ...$arguments): void
+    {
+        $this->assertSame([], $this->collectDeprecations(fn(): UuidType => new UuidType(...$arguments)));
+    }
+
+    public function testTypeSerializedBeforeBindAsBlobBindsAsText(): void
+    {
+        $type = null;
+        $deprecations = $this->collectDeprecations(function () use (&$type): void {
+            // new UuidType('binary') as serialized by 1.7.0.
+            $type = unserialize(
+                'O:30:"' . UuidType::class . '":1:{s:39:"' . "\0" . UuidType::class . "\0" . 'storage";s:6:"binary";}'
+            );
+        });
+
+        $this->assertSame([], $deprecations);
+        $this->assertNull($type->getMappedBindingType());
+        $this->assertSame(
+            hex2bin('a8184128742748e0b37df7d4891012c6'),
+            $type->toSchema('a8184128-7427-48e0-b37d-f7d4891012c6')
+        );
+    }
+
+    /**
+     * @return string[]
+     */
+    private function collectDeprecations(callable $callback): array
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $severity, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+
+            return true;
+        }, E_USER_DEPRECATED);
+
+        try {
+            $callback();
+        } finally {
+            restore_error_handler();
+        }
+
+        return $deprecations;
     }
 
     public function testFromSchemaWithMalformedValueThrows(): void
@@ -112,7 +187,7 @@ class UuidTypeTest extends TestCase
     {
         $this->expectException(ValueException::class);
 
-        $type = new UuidType('binary');
+        $type = new UuidType('binary', bindAsBlob: false);
         // Used to emit a hex2bin() warning and return false (silent corruption).
         $type->toSchema('not-a-uuid');
     }

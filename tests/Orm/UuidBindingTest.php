@@ -15,14 +15,19 @@ declare(strict_types=1);
 namespace Hector\Orm\Tests;
 
 use Hector\Connection\Connection;
+use Hector\DataTypes\Type\MappedBindingTypeInterface;
 use Hector\DataTypes\Type\UuidType;
 use Hector\Orm\Attributes as OrmAttribute;
 use Hector\Orm\Entity\MagicEntity;
+use Hector\Orm\Entity\ReflectionEntity;
+use Hector\Orm\Mapper\MagicMapper;
 use Hector\Orm\Orm;
+use Hector\Orm\Tests\Fake\Type\BlobType;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Query\Statement\Raw;
 use Hector\Schema\Generator\MySQL;
 use Hector\Schema\Generator\Sqlite;
+use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
@@ -36,11 +41,15 @@ class UuidBindingTest extends TestCase
     private const A = 'a1b40c5c-e2a4-4b5c-990b-5feacdbdbe61';
     private const B = 'b2184128-7427-48e0-b37d-f7d4891012c6';
     private const C = 'c3f3c0de-0b1d-4e6f-8a9b-0c1d2e3f4a5b';
-    private const TABLES = ['uuid_parent_role', 'uuid_child', 'uuid_role', 'uuid_parent'];
+    public const KIND = "\xd1\x5c\x0d\xe0\x00\x00\x40\x00\x80\x00\x00\x00\x00\x00\x00\x01";
+    private const TABLES = ['uuid_note', 'uuid_parent_role', 'uuid_child', 'uuid_role', 'uuid_parent'];
+    // Referencing columns before the key they reference: the order of the documented conversion.
     private const BINARY_COLUMNS = [
-        'uuid_parent' => 'id',
-        'uuid_child' => 'parent_id',
-        'uuid_parent_role' => 'parent_id',
+        ['uuid_child', 'parent_id'],
+        ['uuid_parent_role', 'parent_id'],
+        ['uuid_note', 'owner_kind'],
+        ['uuid_note', 'owner_id'],
+        ['uuid_parent', 'id'],
     ];
 
     private ?Connection $connection = null;
@@ -69,19 +78,30 @@ class UuidBindingTest extends TestCase
         ];
     }
 
-    /** @dataProvider drivers */
-    public function testDefaultBindingIsUnchanged(string $driver): void
+    public static function textBindings(): array
+    {
+        return [
+            'sqlite, bindAsBlob omitted' => ['sqlite', DefaultUuidParent::class, DefaultUuidChild::class],
+            'sqlite, bindAsBlob false' => ['sqlite', TextUuidParent::class, TextUuidChild::class],
+            'mysql, bindAsBlob omitted' => ['mysql', DefaultUuidParent::class, DefaultUuidChild::class],
+            'mysql, bindAsBlob false' => ['mysql', TextUuidParent::class, TextUuidChild::class],
+        ];
+    }
+
+    /** @dataProvider textBindings */
+    public function testDefaultBindingIsUnchanged(string $driver, string $parentClass, string $childClass): void
     {
         $this->boot($driver);
-        $this->seed(TextUuidParent::class, TextUuidChild::class);
+        $this->ignoreDeprecationsOf($parentClass, $childClass);
+        $this->seed($parentClass, $childClass);
         $this->assertStorage('text');
 
-        $parent = TextUuidParent::find(self::bytes(self::A));
-        $child = TextUuidChild::find(1);
+        $parent = $parentClass::find(self::bytes(self::A));
+        $child = $childClass::find(1);
         $this->assertSame('a', $parent->label);
         $this->assertSame(self::A, $child->parent->id);
         $this->assertSame([1], $this->ids($parent->children));
-        $this->assertSame(['a', 'b', 'c'], $this->paginate(TextUuidParent::class));
+        $this->assertSame(['a', 'b', 'c'], $this->paginate($parentClass));
 
         $child->label = 'edit';
         $child->save();
@@ -96,6 +116,134 @@ class UuidBindingTest extends TestCase
         $parent->delete();
         $this->assertSame(['b', 'c'], $this->labels('uuid_parent'));
         $this->assertSame(['y'], $this->labels('uuid_child'));
+    }
+
+    public function testTypeOnlyOverridingGetBindingTypeIsBoundAsBefore(): void
+    {
+        $this->boot('sqlite');
+        $this->ignoreDeprecationsOf(
+            DefaultUuidParent::class,
+            DefaultUuidChild::class,
+            LegacyUuidParent::class,
+            LegacyUuidChild::class,
+        );
+        $this->seed(DefaultUuidParent::class, DefaultUuidChild::class);
+
+        $child = LegacyUuidChild::find(1);
+        $this->assertSame(self::A, $child->parent?->id);
+        $child->label = 'edit';
+        $child->save();
+        $this->assertSame(2, $this->rowCount('uuid_child WHERE parent_id IS NOT NULL'));
+        $this->assertStorage('text');
+
+        $this->connection->execute(
+            "INSERT INTO uuid_parent (id, label) VALUES (CAST(? AS BLOB), 'twin')",
+            [self::bytes(self::B)],
+        );
+        $parent = LegacyUuidParent::query()->where('label', 'b')->get();
+        $parent->label = 'edit';
+        $parent->save();
+        $this->assertSame(
+            ['a' => 'text', 'c' => 'text', 'edit' => 'text', 'twin' => 'blob'],
+            array_column(
+                $this->connection->fetchAll('SELECT label, typeof(id) AS storage FROM uuid_parent ORDER BY label'),
+                'storage',
+                'label',
+            ),
+        );
+    }
+
+    public function testBindingTypeOfTypeWithoutOptInIsDeprecated(): void
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $severity, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+
+            return true;
+        }, E_USER_DEPRECATED);
+
+        try {
+            new ReflectionEntity(LegacyUuidRole::class);
+            new ReflectionEntity(BlobUuidRole::class);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertCount(1, $deprecations);
+        $this->assertStringContainsString('column "name" of "' . LegacyUuidRole::class . '"', $deprecations[0]);
+        $this->assertStringContainsString(
+            MappedBindingTypeInterface::class . '::getMappedBindingType()',
+            $deprecations[0],
+        );
+        $this->assertStringContainsString('return null to keep the current behavior', $deprecations[0]);
+    }
+
+    public function testCustomTypeOptsInWithMappedBindingType(): void
+    {
+        $this->boot('sqlite');
+
+        $role = new BlobUuidRole();
+        $role->id = 3;
+        $role->name = 'r3';
+        $role->save();
+
+        $this->assertSame(
+            ['r1' => 'text', 'r2' => 'text', 'r3' => 'blob'],
+            array_column(
+                $this->connection->fetchAll('SELECT name, typeof(name) AS storage FROM uuid_role ORDER BY id'),
+                'storage',
+                'name',
+            ),
+        );
+        $this->assertSame('r3', BlobUuidRole::find(3)->name);
+    }
+
+    public function testMetadataSerializedBeforeTheOptionBindsAsDefault(): void
+    {
+        // ReflectionEntity of DefaultUuidParent as serialized by 1.7.0, before UuidType had the option.
+        $reflection = unserialize(
+            'O:34:"' . ReflectionEntity::class . '":9:{s:6:"entity";s:34:"' . DefaultUuidParent::class . '";'
+            . 's:6:"mapper";s:29:"' . MagicMapper::class . '";s:5:"table";s:11:"uuid_parent";s:6:"schema";N;'
+            . 's:10:"connection";s:7:"default";s:14:"primaryColumns";N;s:5:"types";a:1:{s:2:"id";'
+            . 'O:30:"' . UuidType::class . '":1:{s:39:"' . "\0" . UuidType::class . "\0" . 'storage";s:6:"binary";}}'
+            . 's:6:"hidden";a:0:{}s:7:"version";N;}'
+        );
+
+        $this->assertSame(self::bytes(self::A), $reflection->bindValue('id', self::bytes(self::A)));
+    }
+
+    /** @dataProvider drivers */
+    public function testPolymorphicDiscriminator(string $driver): void
+    {
+        $this->boot($driver);
+        $this->seed();
+        foreach ([1 => 'a', 2 => 'b'] as $id => $label) {
+            $note = new UuidNote();
+            $note->id = $id;
+            $note->label = 'n' . $id;
+            $note->owner = UuidParent::query()->where('label', $label)->get();
+            $note->save();
+        }
+        // Another kind of owner with the key of a.
+        $other = new UuidNote();
+        $other->id = 3;
+        $other->label = 'other';
+        $other->owner_kind = self::C;
+        $other->owner_id = self::A;
+        $other->save();
+        $this->assertStorage('blob');
+
+        $this->assertSame(self::A, UuidNote::find(1)->owner?->id);
+        $this->assertNull(UuidNote::find(3)->owner);
+        $this->assertSame([1], $this->ids(UuidParent::query()->where('label', 'a')->get()->notes));
+        $notes = [];
+        foreach (UuidParent::query()->with(['notes'])->orderBy('label')->all() as $parent) {
+            $notes[] = $this->ids($parent->notes);
+        }
+        $this->assertSame([[1], [2], []], $notes);
+        $this->assertSame([1], $this->ids(UuidNote::query()->where('owner.label', 'a')->all()));
+        $this->assertSame(['a'], [...UuidParent::query()->where('notes.label', 'n1')->all()->column('label')]);
+        $this->assertSame([], [...UuidParent::query()->where('notes.label', 'other')->all()->column('label')]);
     }
 
     /** @dataProvider drivers */
@@ -208,9 +356,20 @@ class UuidBindingTest extends TestCase
         $this->assertSame(['b', 'c'], array_column($page->getItems(), 'label'));
     }
 
-    public function testLegacyTextValuesAreConvertedBeforeOptingIn(): void
+    public static function onUpdateActions(): array
     {
-        $this->boot('sqlite');
+        return [
+            'no action' => [''],
+            'restrict' => ['ON UPDATE RESTRICT'],
+            'cascade' => ['ON UPDATE CASCADE'],
+            'set null' => ['ON UPDATE SET NULL'],
+        ];
+    }
+
+    /** @dataProvider onUpdateActions */
+    public function testLegacyTextValuesAreConvertedBeforeOptingIn(string $onUpdate): void
+    {
+        $this->boot('sqlite', $onUpdate);
         $this->seed(TextUuidParent::class, TextUuidChild::class);
         $link = new TextUuidParentRole();
         $link->parent_id = self::A;
@@ -218,15 +377,9 @@ class UuidBindingTest extends TestCase
         $link->save();
         $this->assertStorage('text');
 
-        $this->connection->transaction(function (): void {
-            $this->connection->execute('PRAGMA defer_foreign_keys = ON');
-            foreach (self::BINARY_COLUMNS as $table => $column) {
-                $this->connection->execute(
-                    "UPDATE $table SET $column = CAST($column AS BLOB) WHERE typeof($column) = 'text'",
-                );
-            }
-        });
+        $this->convert(self::BINARY_COLUMNS);
         $this->assertStorage('blob');
+        $this->assertSame(2, $this->rowCount('uuid_child WHERE parent_id IS NOT NULL'));
         $this->assertSame([], $this->connection->fetchAll('PRAGMA foreign_key_check'));
 
         $parent = UuidParent::find(self::bytes(self::B));
@@ -265,7 +418,67 @@ class UuidBindingTest extends TestCase
         );
     }
 
-    private function boot(string $driver): void
+    public function testIncompleteConversionIsRolledBack(): void
+    {
+        $this->boot('sqlite');
+        $this->seed(TextUuidParent::class, TextUuidChild::class);
+
+        // As a script: a failed COMMIT leaves the transaction open.
+        $pdo = $this->connection->getPdo();
+        $pdo->exec('BEGIN');
+        $pdo->exec('PRAGMA defer_foreign_keys = ON');
+        $pdo->exec("UPDATE uuid_parent SET id = CAST(id AS BLOB) WHERE typeof(id) = 'text'");
+        try {
+            $pdo->exec('COMMIT');
+            $this->fail('A reference to a TEXT key must fail the commit');
+        } catch (PDOException $exception) {
+            $this->assertStringContainsString('FOREIGN KEY constraint failed', $exception->getMessage());
+        }
+        $this->assertSame(3, $this->rowCount("uuid_parent WHERE typeof(id) = 'blob'"));
+        $pdo->exec('ROLLBACK');
+        $this->assertStorage('text');
+
+        try {
+            $this->convert([['uuid_parent', 'id']]);
+            $this->fail('A reference to a TEXT key must fail the commit');
+        } catch (PDOException $exception) {
+            $this->assertStringContainsString('FOREIGN KEY constraint failed', $exception->getMessage());
+        }
+        $this->assertFalse($this->connection->inTransaction());
+        $this->assertStorage('text');
+    }
+
+    /**
+     * The conversion documented in the README of the ORM.
+     *
+     * @param list<array{string, string}> $columns
+     */
+    private function convert(array $columns): void
+    {
+        $this->connection->transaction(function (Connection $connection) use ($columns): void {
+            $connection->execute('PRAGMA defer_foreign_keys = ON');
+            foreach ($columns as [$table, $column]) {
+                $connection->execute(
+                    "UPDATE $table SET $column = CAST($column AS BLOB) WHERE typeof($column) = 'text'",
+                );
+            }
+        });
+    }
+
+    /**
+     * Build the metadata of entities mapped as in 1.7: their deprecation notices are tested on their own.
+     */
+    private function ignoreDeprecationsOf(string ...$classes): void
+    {
+        set_error_handler(static fn(): bool => true, E_USER_DEPRECATED);
+        try {
+            array_map([ReflectionEntity::class, 'get'], $classes);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    private function boot(string $driver, string $onUpdate = ''): void
     {
         $dsn = 'sqlite::memory:';
         if ('mysql' === $driver) {
@@ -294,7 +507,11 @@ class UuidBindingTest extends TestCase
         $this->connection->execute("CREATE TABLE uuid_parent (id $binary NOT NULL PRIMARY KEY, label VARCHAR(20))");
         $this->connection->execute(
             "CREATE TABLE uuid_child (id INTEGER NOT NULL PRIMARY KEY, parent_id $binary NULL, label VARCHAR(20), "
-            . 'FOREIGN KEY (parent_id) REFERENCES uuid_parent (id))',
+            . "FOREIGN KEY (parent_id) REFERENCES uuid_parent (id) $onUpdate)",
+        );
+        $this->connection->execute(
+            "CREATE TABLE uuid_note (id INTEGER NOT NULL PRIMARY KEY, owner_kind $binary NULL, "
+            . "owner_id $binary NULL, label VARCHAR(20))",
         );
         $this->connection->execute('CREATE TABLE uuid_role (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(20))');
         $this->connection->execute(
@@ -347,8 +564,10 @@ class UuidBindingTest extends TestCase
             return;
         }
 
-        foreach (self::BINARY_COLUMNS as $table => $column) {
-            $storages = $this->connection->fetchAll("SELECT DISTINCT typeof($column) AS storage FROM $table");
+        foreach (self::BINARY_COLUMNS as [$table, $column]) {
+            $storages = $this->connection->fetchAll(
+                "SELECT DISTINCT typeof($column) AS storage FROM $table WHERE $column IS NOT NULL",
+            );
             $this->assertSame([], array_diff(array_column($storages, 'storage'), [$expected]), $table);
         }
     }
@@ -387,7 +606,16 @@ class UuidBindingTest extends TestCase
 #[OrmAttribute\HasMany(UuidChild::class, 'children', ['id' => 'parent_id'])]
 #[OrmAttribute\HasOneChild(UuidChild::class, 'onlyChild', ['id' => 'parent_id'])]
 #[OrmAttribute\BelongsToMany(UuidRole::class, 'roles', 'uuid_parent_role', ['id' => 'parent_id'], ['role_id' => 'id'])]
+#[OrmAttribute\MorphMany(UuidNote::class, 'notes', ['id' => 'owner_id'], ['owner_kind' => UuidBindingTest::KIND])]
 class UuidParent extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('uuid_note')]
+#[OrmAttribute\Type('owner_kind', UuidType::class, storage: 'binary', bindAsBlob: true)]
+#[OrmAttribute\Type('owner_id', UuidType::class, storage: 'binary', bindAsBlob: true)]
+#[OrmAttribute\MorphTo(UuidParent::class, 'owner', ['owner_id' => 'id'], ['owner_kind' => UuidBindingTest::KIND])]
+class UuidNote extends MagicEntity
 {
 }
 
@@ -410,21 +638,74 @@ class UuidParentRole extends MagicEntity
 }
 
 #[OrmAttribute\Table('uuid_parent')]
-#[OrmAttribute\Type('id', UuidType::class, storage: 'binary')]
+#[OrmAttribute\Type('id', UuidType::class, storage: 'binary', bindAsBlob: false)]
 #[OrmAttribute\HasMany(TextUuidChild::class, 'children', ['id' => 'parent_id'])]
 class TextUuidParent extends MagicEntity
 {
 }
 
 #[OrmAttribute\Table('uuid_child')]
-#[OrmAttribute\Type('parent_id', UuidType::class, storage: 'binary')]
+#[OrmAttribute\Type('parent_id', UuidType::class, storage: 'binary', bindAsBlob: false)]
 #[OrmAttribute\HasOne(TextUuidParent::class, 'parent', ['parent_id' => 'id'])]
 class TextUuidChild extends MagicEntity
 {
 }
 
 #[OrmAttribute\Table('uuid_parent_role')]
-#[OrmAttribute\Type('parent_id', UuidType::class, storage: 'binary')]
+#[OrmAttribute\Type('parent_id', UuidType::class, storage: 'binary', bindAsBlob: false)]
 class TextUuidParentRole extends MagicEntity
+{
+}
+
+/**
+ * Mapped as before the option existed.
+ */
+#[OrmAttribute\Table('uuid_parent')]
+#[OrmAttribute\Type('id', UuidType::class, storage: 'binary')]
+#[OrmAttribute\HasMany(DefaultUuidChild::class, 'children', ['id' => 'parent_id'])]
+class DefaultUuidParent extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('uuid_child')]
+#[OrmAttribute\Type('parent_id', UuidType::class, storage: 'binary')]
+#[OrmAttribute\HasOne(DefaultUuidParent::class, 'parent', ['parent_id' => 'id'])]
+class DefaultUuidChild extends MagicEntity
+{
+}
+
+/**
+ * A type written before the ORM applied any binding type: getBindingType() was never read.
+ */
+class LegacyBindingType extends UuidType
+{
+    public function getBindingType(): ?int
+    {
+        return PDO::PARAM_LOB;
+    }
+}
+
+#[OrmAttribute\Table('uuid_parent')]
+#[OrmAttribute\Type('id', LegacyBindingType::class, storage: 'binary')]
+class LegacyUuidParent extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('uuid_child')]
+#[OrmAttribute\Type('parent_id', LegacyBindingType::class, storage: 'binary')]
+#[OrmAttribute\HasOne(LegacyUuidParent::class, 'parent', ['parent_id' => 'id'])]
+class LegacyUuidChild extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('uuid_role')]
+#[OrmAttribute\Type('name', BlobType::class)]
+class BlobUuidRole extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('uuid_role')]
+#[OrmAttribute\Type('name', LegacyBindingType::class)]
+class LegacyUuidRole extends MagicEntity
 {
 }
