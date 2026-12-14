@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Infer implicit OneToMany and ManyToOne columns from a unique foreign key to the primary index, even when both tables have an id column (#243)
+
 ## [1.7.0] - 2026-12-13
 
 ### Added

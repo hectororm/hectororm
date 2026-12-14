@@ -16,6 +16,7 @@ namespace Hector\Orm\Relationship;
 
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\Entity;
+use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Query\Builder;
 use Hector\Query\Component\Conditions;
@@ -48,6 +49,45 @@ abstract class RegularRelationship extends Relationship
             $this->sourceColumns = array_keys($columns);
             $this->targetColumns = array_values($columns);
         }
+    }
+
+    /**
+     * Use a unique foreign key to the primary index, otherwise keep the same-name convention.
+     */
+    protected function inferForeignColumns(
+        ReflectionEntity $dependent,
+        ReflectionEntity $principal,
+        array $primary,
+    ): array {
+        if ($dependent->connection !== $principal->connection) {
+            return $primary;
+        }
+
+        $table = $principal->getTable();
+        $columns = null;
+        foreach ($dependent->getTable()->getForeignKeys() as $key) {
+            if (
+                $key->getReferencedTableName() !== $table->getName()
+                || $key->getReferencedSchemaName() !== $table->getSchemaName()
+            ) {
+                continue;
+            }
+
+            $references = $key->getReferencedColumnsName();
+            if (count($references) !== count($primary) || !empty(array_diff($primary, $references))) {
+                continue;
+            }
+
+            $mapping = array_combine($references, $key->getColumnsName());
+            $candidate = array_map(fn($column) => $mapping[$column], $primary);
+            if (null !== $columns && $columns !== $candidate) {
+                return $primary;
+            }
+
+            $columns = $candidate;
+        }
+
+        return $columns ?? $primary;
     }
 
     /**

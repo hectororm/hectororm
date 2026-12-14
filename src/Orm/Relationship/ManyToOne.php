@@ -46,7 +46,7 @@ class ManyToOne extends RegularRelationship
                 ));
             }
 
-            $this->sourceColumns = $columns;
+            $this->sourceColumns = $this->inferForeignColumns($this->sourceEntity, $this->targetEntity, $columns);
             $this->targetColumns = $columns;
         }
     }

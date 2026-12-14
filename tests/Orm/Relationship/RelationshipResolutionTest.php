@@ -566,6 +566,25 @@ class RelationshipResolutionTest extends TestCase
         $this->assertSame($parent, $child->get('parent'));
     }
 
+    public function testImplicitColumnsWithoutMatchingForeignKey(): void
+    {
+        $relation = new OneToMany('categories', ResolutionParent::class, ResolutionConcreteFirstCategory::class);
+        $this->assertSame(['id'], $relation->getSourceColumns());
+        $this->assertSame(['id'], $relation->getTargetColumns());
+    }
+
+    public function testImplicitColumnsFollowForeignKey(): void
+    {
+        $connection = $this->orm->getConnection();
+        $connection->execute('INSERT INTO resolution_parent VALUES (1), (2)');
+        $connection->execute('INSERT INTO resolution_child VALUES (7, 1), (1, 2)');
+
+        $children = ResolutionImplicitParent::findOrFail(1)->children;
+        $this->assertCount(1, $children);
+        $this->assertSame(7, $children[0]->id);
+        $this->assertSame(2, ResolutionImplicitChild::findOrFail(1)->parent->id);
+    }
+
     public function testLoadingCollectionSetsInverseUsingColumnFilteredLookup(): void
     {
         $this->orm->getConnection()->execute('INSERT INTO resolution_category VALUES (1, NULL), (2, 1)');
@@ -598,6 +617,18 @@ class ResolutionInverseFirstCategory extends MagicEntity
 #[OrmAttribute\HasOne(ResolutionInvalidCategory::class, 'parent', ['parent_id' => 'id'])]
 #[OrmAttribute\BelongsTo(ResolutionInvalidCategory::class, 'children', 'missing')]
 class ResolutionInvalidCategory extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_parent')]
+#[OrmAttribute\HasMany(ResolutionImplicitChild::class, 'children')]
+class ResolutionImplicitParent extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_child')]
+#[OrmAttribute\HasOne(ResolutionImplicitParent::class, 'parent')]
+class ResolutionImplicitChild extends MagicEntity
 {
 }
 
