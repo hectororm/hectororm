@@ -126,10 +126,6 @@ abstract class AbstractComponent implements StatementInterface
 
         // Array statement value
         if (is_iterable($value)) {
-            if ($this instanceof Assignments) {
-                throw new InvalidArgumentException('An iterable cannot be used as an assignment value');
-            }
-
             $statementValues = [];
             foreach ($value as &$subValue) {
                 if (is_array($subValue)) {

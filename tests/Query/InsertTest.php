@@ -72,6 +72,18 @@ class InsertTest extends TestCase
         $insert->getStatement(new BindParamList());
     }
 
+    public function testGetStatementRejectsClosureReturningAnIterableValue(): void
+    {
+        $insert = new Insert();
+        $insert->from('invoice');
+        $insert->assign('metadata', fn() => ['po' => 'X']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('An iterable cannot be used as an assignment value');
+
+        $insert->getStatement(new BindParamList());
+    }
+
     public function testGetStatementRejectsArithmeticValue(): void
     {
         $insert = new Insert();
