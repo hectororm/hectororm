@@ -603,6 +603,13 @@ class RelationshipResolutionTest extends TestCase
         $this->assertSame(['parent_id'], $relation->getSourceColumns());
     }
 
+    public function testShorthandReferenceRequiresExplicitColumnsForIncompatiblePrimaryOverride(): void
+    {
+        $this->expectException(RelationException::class);
+        $this->expectExceptionMessage('explicit columns');
+        new ManyToOne('parent', ResolutionConcreteFirstCategory::class, ResolutionAlternateCategory::class);
+    }
+
     public function testImplicitColumnsFollowPrimaryKeyOrderWithMixedCaseReferences(): void
     {
         $relation = new ManyToOne('pair', ResolutionLink::class, ResolutionPair::class);
@@ -652,6 +659,12 @@ class ResolutionInverseFirstCategory extends MagicEntity
 #[OrmAttribute\HasOne(ResolutionInvalidCategory::class, 'parent', ['parent_id' => 'id'])]
 #[OrmAttribute\BelongsTo(ResolutionInvalidCategory::class, 'children', 'missing')]
 class ResolutionInvalidCategory extends MagicEntity
+{
+}
+
+#[OrmAttribute\Table('resolution_category')]
+#[OrmAttribute\Primary('parent_id')]
+class ResolutionAlternateCategory extends MagicEntity
 {
 }
 

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Infer implicit OneToMany and ManyToOne columns from a unique foreign key to the primary index, including SQLite shorthand references and mixed-case identifiers. Require explicit columns when multiple foreign keys give distinct mappings (#243)
+- Infer implicit OneToMany and ManyToOne columns from a unique foreign key to the primary index, including SQLite shorthand references and mixed-case identifiers. Require explicit columns when multiple foreign keys give distinct mappings or a SQLite shorthand reference conflicts with the entity primary key (#243)
 
 ## [1.7.0] - 2026-12-13
 

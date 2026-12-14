@@ -79,17 +79,26 @@ abstract class RegularRelationship extends Relationship
             }
 
             $references = $key->getReferencedColumnsName();
-            if (count($references) !== count($primary)) {
-                continue;
+
+            // SQLite shorthand references the physical primary key in database order, even with #[Primary].
+            $shorthand = $sqlite && $references === array_fill(0, count($references), null);
+            if ($shorthand) {
+                $references = $table->getPrimaryIndex()?->getColumnsName() ?? [];
             }
 
-            // SQLite reports one NULL per column for REFERENCES table without a column list.
-            if ($sqlite && $references === array_fill(0, count($primary), null)) {
-                $references = $normalizedPrimary;
-            } else {
-                $references = array_map($normalize, $references);
-            }
-            if (!empty(array_diff($normalizedPrimary, $references))) {
+            $references = array_map($normalize, $references);
+            if (
+                count($references) !== count($key->getColumnsName())
+                || count($references) !== count($primary)
+                || !empty(array_diff($normalizedPrimary, $references))
+            ) {
+                if ($shorthand) {
+                    throw new RelationException(sprintf(
+                        'Relationship "%s" cannot match the table primary key and requires explicit columns',
+                        $this->name,
+                    ));
+                }
+
                 continue;
             }
 
