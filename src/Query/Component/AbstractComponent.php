@@ -146,6 +146,13 @@ abstract class AbstractComponent implements StatementInterface
 
     private function invokeClosure(Closure $closure, object $scope, array $args = []): mixed
     {
+        if (PHP_VERSION_ID < 80100) {
+            // Before ReflectionFunction::isStatic(), binding a static closure warns and returns null.
+            $bound = @$closure->bindTo($scope, $scope);
+
+            return ($bound ?? $closure)(...$args);
+        }
+
         if ((new ReflectionFunction($closure))->isStatic()) {
             return $closure(...$args);
         }
