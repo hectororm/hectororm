@@ -252,6 +252,22 @@ class ManyToManyPivotKeysTest extends TestCase
                 ->getBuilder($user)
                 ->distinct(),
         ];
+        yield 'relation condition in a closure' => [
+            static function (ManyToMany $grants, PivotKeyUser $user): Builder {
+                Orm::get()->getMapper(PivotKeyRole::class)->getRelationships()->belongsToMany(
+                    PivotKeyUser::class,
+                    'users',
+                    'pivot_user_role',
+                    ['id' => 'role_id'],
+                    ['user_id' => 'id'],
+                );
+
+                // The condition only makes the query distinct while it is rendered.
+                return $grants->getBuilder($user)->resetWhere()->where(
+                    static fn($where) => $where->where('users.name', 'u1'),
+                );
+            },
+        ];
     }
 
     /**

@@ -218,8 +218,9 @@ class Builder extends QueryBuilder
     {
         $select = parent::makeSelect();
 
-        // A grouped or distinct row is not a single pivot row
-        if (true === $this->distinct || 0 !== count($this->group)) {
+        // A grouped or distinct row is not a single pivot row. A relation-aware WHERE can still make the query
+        // distinct while it is rendered, once the columns are chosen.
+        if (true === $this->distinct || 0 !== count($this->group) || $this->where instanceof Conditions) {
             return $select;
         }
 

@@ -308,6 +308,7 @@ class ManyToMany extends Relationship
      *
      * Entities carry the keys and the additional columns of their pivot row. Once the builder is grouped or
      * distinct, a row stands for several pivot rows: only the pivot keys of the source entity are then selected.
+     * The same applies once its WHERE clause is reset, as relationship conditions can then make it distinct.
      */
     public function getBuilder(Entity ...$entities): Builder
     {
