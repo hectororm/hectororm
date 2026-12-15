@@ -20,6 +20,7 @@ use DateTimeZone;
 use Hector\Connection\Connection;
 use Hector\Connection\ConnectionSet;
 use Hector\DataTypes\Type\DateTimeType;
+use Hector\Orm\Attributes\HasOne;
 use Hector\Orm\Attributes\Table;
 use Hector\Orm\Attributes\Type;
 use Hector\Orm\Entity\Entity;
@@ -199,6 +200,53 @@ class StorageTimezoneTest extends TestCase
 
         $this->assertSame('2026-01-15', $this->stored($connection, 'day'));
         $this->assertSame('2026-01-15', $class::find(1)->day->format('Y-m-d'));
+        $day = new DateTimeImmutable('2026-01-15 00:30:00');
+        $this->assertCount(1, $class::query()->where('day', $day)->all());
+        $this->assertCount(1, $class::query()->whereGreaterThanOrEqual('main.day', $day)->all());
+        $this->assertCount(1, $class::query()->whereIn('day', [$day, '2026-01-16'])->all());
+        $this->assertCount(1, $class::query()->whereIn('day', (static function () use ($day) {
+            yield $day;
+        })())->all());
+        $this->assertCount(1, $class::query()->whereBetween('day', $day, $day)->all());
+        $this->assertCount(0, $class::query()->whereNotBetween('day', $day, $day)->all());
+    }
+
+    public function testQueryUsesTheDateTimeColumnFormat(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $orm = $this->createOrm($connection);
+        $orm->getTypes()->add('datetime', new DateTimeType('Y-m-d H:i:s.u', DateTimeImmutable::class));
+        $instant = new DateTimeImmutable('2026-01-15T12:00:00.123456+00:00');
+
+        $event = new StorageTimezoneEvent();
+        $event->starts_at = $instant;
+        $event->save();
+
+        $this->assertSame('2026-01-15 12:00:00.123456', $this->stored($connection));
+        $this->assertSame($event->id, StorageTimezoneEvent::query()->where('starts_at', $instant)->get()?->id);
+        $this->assertCount(1, StorageTimezoneEvent::query()->where('starts_at', 'LIKE', '2026-01-15%')->all());
+    }
+
+    public function testRelatedDateConditionsUseTheTargetColumnType(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute('CREATE TABLE storage_timezone_reminders (id INTEGER PRIMARY KEY, event_id INTEGER)');
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15'), (2, '2026-01-16')"
+        );
+        $connection->execute('INSERT INTO storage_timezone_reminders VALUES (1, 1), (2, 2)');
+        $this->createOrm($connection);
+        $day = new DateTimeImmutable('2026-01-15 00:30:00');
+
+        $query = StorageTimezoneReminder::query()
+            ->whereBetween('event.day', $day, $day)
+            ->where('event.day', $day);
+        $this->assertSame(1, $query->get()?->id);
+
+        $query = StorageTimezoneReminder::query()->where(
+            fn($where) => $where->where('event.day', $day)->whereNotBetween('event.day', '2026-01-16', '2026-01-16')
+        );
+        $this->assertSame(1, $query->get()?->id);
     }
 
     public function testTypeTimezoneIsTheTimezoneOfReturnedObjects(): void
@@ -363,4 +411,12 @@ class StorageTimezoneTokyoEvent extends Entity
 #[Table('storage_timezone_events', 'main')]
 class StorageTimezoneMagicEvent extends MagicEntity
 {
+}
+
+#[Table('storage_timezone_reminders', 'main')]
+#[HasOne(StorageTimezoneEvent::class, 'event', ['event_id' => 'id'])]
+class StorageTimezoneReminder extends Entity
+{
+    public ?int $id = null;
+    public ?int $event_id = null;
 }

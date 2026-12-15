@@ -38,6 +38,18 @@ class Between implements StatementInterface
     }
 
     /**
+     * @internal Clone the statement with operands bound to another condition context.
+     * @param callable(StatementInterface|string, mixed, mixed): array{StatementInterface|string, mixed, mixed} $map
+     */
+    public function mapOperands(callable $map): static
+    {
+        $statement = clone $this;
+        [$statement->column, $statement->value1, $statement->value2] = $map($this->column, $this->value1, $this->value2);
+
+        return $statement;
+    }
+
+    /**
      * @inheritDoc
      */
     public function getStatement(
