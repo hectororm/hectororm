@@ -613,7 +613,9 @@ abstract class AbstractMapper implements Mapper
 
         // Not yet a pivot
         if (null === $pivot) {
-            $hectorData->setPivot($pivot = new PivotData($pivotKeys));
+            $hectorData->setPivot(PivotData::loaded($pivotKeys, $pivotData));
+
+            return;
         }
 
         $pivot->setData($pivotData);

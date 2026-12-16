@@ -19,10 +19,26 @@ class PivotData
     public const PIVOT_KEY_PREFIX = 'PIVOT_KEY_';
     public const PIVOT_DATA_PREFIX = 'PIVOT_DATA_';
 
+    // Declared with a default: payloads serialized before this property existed do not initialize it.
+    private array $loadedData = [];
+
     public function __construct(
         private array $keys = [],
         private array $data = [],
     ) {
+    }
+
+    /**
+     * Pivot read from a link: its additional data is exposed without being explicitly supplied.
+     *
+     * @internal
+     */
+    public static function loaded(array $keys, array $data): self
+    {
+        $pivot = new self($keys);
+        $pivot->loadedData = $data;
+
+        return $pivot;
     }
 
     /**
@@ -42,6 +58,16 @@ class PivotData
      */
     public function getData(): array
     {
+        return array_replace($this->loadedData, $this->data);
+    }
+
+    /**
+     * Only explicitly supplied values may be written to a link.
+     *
+     * @internal
+     */
+    public function getExplicitData(): array
+    {
         return $this->data;
     }
 
@@ -54,6 +80,7 @@ class PivotData
     public function setData(array $data, bool $replace = true): void
     {
         if (true === $replace) {
+            $this->loadedData = [];
             $this->data = $data;
             return;
         }
