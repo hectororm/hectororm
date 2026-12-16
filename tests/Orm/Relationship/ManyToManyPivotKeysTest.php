@@ -19,6 +19,7 @@ use Hector\Connection\Connection;
 use Hector\Orm\Attributes as OrmAttribute;
 use Hector\Orm\Collection\Collection;
 use Hector\Orm\Entity\MagicEntity;
+use Hector\Orm\Entity\PivotData;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Exception\OrmException;
 use Hector\Orm\Orm;
@@ -133,6 +134,25 @@ class ManyToManyPivotKeysTest extends TestCase
         );
 
         $this->assertSame($expected, $this->ids($relationship->getBuilder(PivotKeyUser::find(1))->all()));
+    }
+
+    public function testOwnerKeysSelectedUnderOtherAliasesStillMatchTheirOwner(): void
+    {
+        $relationship = new PivotKeyRenamedManyToMany(
+            'roles',
+            PivotKeyUser::class,
+            PivotKeyRole::class,
+            'pivot_user_role',
+            ['id' => 'user_id'],
+            ['role_id' => 'id'],
+        );
+        $first = PivotKeyUser::find(1);
+        $second = PivotKeyUser::find(2);
+
+        $relationship->get($first, $second);
+
+        $this->assertSame([1], $this->ids($first->getRelated()->get('roles')));
+        $this->assertSame([3], $this->ids($second->getRelated()->get('roles')));
     }
 
     public static function scopedLoadingProvider(): iterable
@@ -525,6 +545,17 @@ class PivotKeyUnaliasedManyToMany extends ManyToMany
     {
         return PivotKeyRole::query()
             ->innerJoin('pivot_user_role', 'pivot_user_role.role_id = main.id')
+            ->orderBy('main.id');
+    }
+}
+
+class PivotKeyRenamedManyToMany extends ManyToMany
+{
+    protected function newBuilder(): Builder
+    {
+        return PivotKeyRole::query()
+            ->innerJoin('pivot_user_role', 'pivot_user_role.role_id = main.id')
+            ->withPivotColumn('pivot_user_role.user_id', PivotData::PIVOT_KEY_PREFIX . 'owner')
             ->orderBy('main.id');
     }
 }

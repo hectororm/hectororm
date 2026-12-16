@@ -382,7 +382,16 @@ class ManyToMany extends Relationship
             }
 
             $pivotKeys = $pivot->getKeys();
-            $ownerKeys = array_map(fn(string $column) => $pivotKeys[$column], $this->pivotTargetColumns);
+            $ownerKeys = [];
+            foreach ($this->pivotTargetColumns as $column) {
+                // A builder override may select the owner keys under other aliases: matched by position, as before.
+                if (false === array_key_exists($column, $pivotKeys)) {
+                    $ownerKeys = array_values($pivotKeys);
+                    break;
+                }
+
+                $ownerKeys[] = $pivotKeys[$column];
+            }
 
             foreach ($entities as $entity) {
                 /** @var Related $entityRelated */
