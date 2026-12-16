@@ -116,10 +116,33 @@ abstract class Entity
         );
 
         if ($myPrimaries == $theirPrimaries) {
-            return $entity->getPivot()?->getKeys() === $this->getPivot()?->getKeys();
+            return self::isSamePivot($this->getPivot()?->getKeys(), $entity->getPivot()?->getKeys());
         }
 
         return false;
+    }
+
+    /**
+     * A grouped or distinct read only carries the pivot keys of the source entity, where a plain read carries
+     * all of them: the same link is then compared on the keys both hold.
+     */
+    private static function isSamePivot(?array $keys, ?array $otherKeys): bool
+    {
+        if (null === $keys || null === $otherKeys || count($keys) === count($otherKeys)) {
+            return $keys === $otherKeys;
+        }
+
+        if (count($keys) > count($otherKeys)) {
+            [$keys, $otherKeys] = [$otherKeys, $keys];
+        }
+
+        foreach ($keys as $column => $value) {
+            if (false === array_key_exists($column, $otherKeys) || $otherKeys[$column] !== $value) {
+                return false;
+            }
+        }
+
+        return [] !== $keys;
     }
 
     /**

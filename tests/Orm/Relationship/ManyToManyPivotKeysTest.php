@@ -294,6 +294,39 @@ class ManyToManyPivotKeysTest extends TestCase
         $this->assertSame([], $roles[0]->getPivot()->getData());
     }
 
+    public static function ownerOnlyReadProvider(): iterable
+    {
+        yield 'distinct' => [static fn(Builder $builder): Builder => $builder->distinct()];
+        yield 'grouped' => [static fn(Builder $builder): Builder => $builder->groupBy('main.id')];
+        yield 'reset where' => [static fn(Builder $builder): Builder => $builder->resetWhere()->where('user_id', 1)];
+    }
+
+    /**
+     * @dataProvider ownerOnlyReadProvider
+     */
+    public function testSameLinkIsEqualWhateverThePivotKeysRead(Closure $read): void
+    {
+        $this->connection->execute("INSERT INTO pivot_user_role (user_id, role_id, note) VALUES (2, 1, 'shared')");
+        $user = PivotKeyUser::find(1);
+        $roles = $user->roles;
+        $ownerOnly = $read($user->getRelated()->getBuilder('roles'))->all();
+        $this->assertEquals(['user_id' => 1], $ownerOnly[0]->getPivot()->getKeys());
+
+        $this->assertTrue($roles[0]->isEqualTo($ownerOnly[0]));
+        $this->assertTrue($ownerOnly[0]->isEqualTo($roles[0]));
+        $this->assertTrue($roles->contains($ownerOnly[0]));
+
+        // The same role linked to another owner is another link, in both directions.
+        $otherOwner = PivotKeyUser::find(2)->roles[0];
+        $this->assertSame(1, (int)$otherOwner->id);
+        $this->assertFalse($otherOwner->isEqualTo($ownerOnly[0]));
+        $this->assertFalse($ownerOnly[0]->isEqualTo($otherOwner));
+
+        Orm::get()->getMapper(PivotKeyUser::class)->getRelationships()->get('roles')->linkNative($user, $ownerOnly);
+        $this->assertSame([1], $this->ids($user->roles));
+        $this->assertSame([1], $this->roleIds(1));
+    }
+
     public function testTargetColumnNamedLikeAPivotAliasKeepsItsValue(): void
     {
         $this->alterSchema('ALTER TABLE pivot_role ADD COLUMN PIVOT_DATA_note INTEGER DEFAULT 80');
