@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Convert date/time operands in entity WHERE conditions through the mapped column type at render time when the column is a string reference to the queried entity or an ORM relationship. This includes direct comparisons, iterables passed directly to IN / NOT IN, and BETWEEN / NOT BETWEEN ranges (#215)
+
 ## [1.7.1] - 2026-12-17
 
 ### Changed
@@ -15,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Convert date/time operands in entity WHERE conditions through the mapped column type at render time when the column is a string reference to the queried entity or an ORM relationship. This includes direct comparisons, iterables passed directly to IN / NOT IN, and BETWEEN / NOT BETWEEN ranges (#215)
 - Infer implicit OneToMany and ManyToOne columns from foreign keys to the primary index, including SQLite shorthand references and mixed-case identifiers. Prefer a same-name mapping and require explicit columns if ambiguity remains or a SQLite shorthand reference conflicts with the entity primary key (#243)
 - Preserve unmapped columns when saving a partially mapped entity with GenericMapper (#239)
 - OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
