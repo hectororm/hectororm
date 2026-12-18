@@ -288,6 +288,7 @@ class ManyToMany extends Relationship
                     ),
                     $alias
                 );
+                $builder->rememberRelationshipJoin($alias, $this);
             } catch (SchemaException $exception) {
                 throw new OrmException(
                     sprintf(

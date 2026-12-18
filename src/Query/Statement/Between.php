@@ -16,6 +16,7 @@ namespace Hector\Query\Statement;
 
 use Hector\Connection\Bind\BindParamList;
 use Hector\Connection\Driver\DriverInfo;
+use Hector\Query\DeferredValue;
 use Hector\Query\StatementInterface;
 use Hector\Query\Statement\Encapsulated;
 
@@ -38,28 +39,34 @@ class Between implements StatementInterface
     }
 
     /**
+     * @internal Clone the statement with operands bound to another condition context.
+     * @param callable(StatementInterface|string, mixed, mixed): array{StatementInterface|string, mixed, mixed} $map
+     */
+    public function mapOperands(callable $map): static
+    {
+        $statement = clone $this;
+        [$statement->column, $statement->value1, $statement->value2] = $map($this->column, $this->value1, $this->value2);
+
+        return $statement;
+    }
+
+    /**
      * @inheritDoc
      */
     public function getStatement(
         BindParamList $bindParams,
         ?DriverInfo $driverInfo = null,
     ): ?string {
-        if ($this->column instanceof StatementInterface) {
-            return sprintf(
-                '%s %s :%s AND :%s',
-                (new Encapsulated($this->column))->getStatement($bindParams, $driverInfo),
-                static::EXPRESSION,
-                $bindParams->add($this->value1)->getName(),
-                $bindParams->add($this->value2)->getName(),
-            );
-        }
+        $column = $this->column instanceof StatementInterface
+            ? (new Encapsulated($this->column))->getStatement($bindParams, $driverInfo)
+            : $this->column;
 
         return sprintf(
             '%s %s :%s AND :%s',
-            $this->column,
+            $column,
             static::EXPRESSION,
-            $bindParams->add($this->value1)->getName(),
-            $bindParams->add($this->value2)->getName(),
+            $bindParams->add(DeferredValue::resolve($this->value1))->getName(),
+            $bindParams->add(DeferredValue::resolve($this->value2))->getName(),
         );
     }
 }
