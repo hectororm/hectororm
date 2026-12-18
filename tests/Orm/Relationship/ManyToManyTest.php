@@ -22,8 +22,10 @@ use Hector\Orm\Relationship\ManyToMany;
 use Hector\Orm\Relationship\Relationship;
 use Hector\Orm\Tests\AbstractTestCase;
 use Hector\Orm\Tests\Fake\Entity\Actor;
+use Hector\Orm\Tests\Fake\Entity\Customer;
 use Hector\Orm\Tests\Fake\Entity\Film;
 use Hector\Orm\Tests\Fake\Entity\Language;
+use Hector\Orm\Tests\Fake\Entity\Staff;
 use TypeError;
 
 class ManyToManyTest extends AbstractTestCase
@@ -85,8 +87,8 @@ class ManyToManyTest extends AbstractTestCase
         $binds = new BindParamList();
 
         $this->assertInstanceOf(Builder::class, $builder);
-        $this->assertEquals(
-            '( film_id ) IN ( (:_h_0), (:_h_1) )',
+        $this->assertMatchesRegularExpression(
+            '/^\( `p\d+`\.`film_id` \) IN \( \(:_h_0\), \(:_h_1\) \)$/',
             $builder->where->getStatement($binds)
         );
         $this->assertEquals(
@@ -96,6 +98,54 @@ class ManyToManyTest extends AbstractTestCase
             ],
             array_map(fn(BindParam $bind): mixed => $bind->getValue(), $binds->getArrayCopy())
         );
+    }
+
+    public static function groupedProvider(): iterable
+    {
+        yield 'relationship' => [true];
+        yield 'builder' => [false];
+    }
+
+    /**
+     * @dataProvider groupedProvider
+     */
+    public function testGroupedRowsOnlySelectTheOwnerKey(bool $declared): void
+    {
+        // Many payments share a customer/staff pair: a grouped row stands for all of them.
+        $relationship = new ManyToMany(
+            'staffs',
+            Customer::class,
+            Staff::class,
+            'payment',
+            ['customer_id' => 'customer_id'],
+            ['staff_id' => 'staff_id']
+        );
+        $group = function (ManyToMany|Builder $query): void {
+            // Every selected column is grouped: MariaDB does not infer functional dependence.
+            foreach ($this->getOrm()->getSchemaContainer()->getTable('staff')->getColumnsName() as $column) {
+                $query->groupBy('main.' . $column);
+            }
+            $query->groupBy('customer_id');
+        };
+        true === $declared && $group($relationship);
+
+        $connection = $this->getOrm()->getConnection();
+        $sqlMode = $connection->fetchOne('SELECT @@SESSION.sql_mode AS sql_mode')['sql_mode'];
+        $connection->execute("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ONLY_FULL_GROUP_BY')");
+
+        try {
+            $builder = $relationship->getBuilder(Customer::find(1));
+            false === $declared && $group($builder);
+            $staffs = $builder->all();
+        } finally {
+            $connection->execute('SET SESSION sql_mode = ?', [$sqlMode]);
+        }
+
+        $this->assertCount(2, $staffs);
+        foreach ($staffs as $staff) {
+            $this->assertEquals(['customer_id' => 1], $staff->getPivot()->getKeys());
+            $this->assertSame([], $staff->getPivot()->getData());
+        }
     }
 
     public function testGetBuilderWithBadEntity(): void
@@ -234,6 +284,8 @@ class ManyToManyTest extends AbstractTestCase
             $loadedActor = $film1->getActors()->first();
             $this->assertNotNull($loadedActor);
             $this->assertNotNull($loadedActor->getPivot());
+            $this->assertArrayHasKey('last_update', $loadedActor->getPivot()->getData());
+            $loadedActor->getPivot()->setData([]);
             $this->assertSame([], $loadedActor->getPivot()->getData());
 
             $count = $connection->fetchColumn(

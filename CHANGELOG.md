@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+### Changed
+
+- **hectororm/orm**: `yield()` and the default lazy `chunk()` now read rows from the connection as the iteration advances instead of collecting the whole result in a PHP array first, so the loop body or the callback runs while the result is active on the connection. With unbuffered MySQL queries (`PDO::MYSQL_ATTR_USE_BUFFERED_QUERY` set to `false`), a callback querying that connection (e.g. `Collection::load()`) now throws a `PDOException` (error 2014): use `chunk(..., lazy: false)` or `chunkPaginate()`. On SQLite, rows written through that connection during the iteration may now be returned by it: collect the identifiers before writing when the input set must not change (#244)
+
+### Fixed
+
+- **hectororm/orm**: Infer implicit OneToMany and ManyToOne columns from foreign keys to the primary index, including SQLite shorthand references and mixed-case identifiers. Prefer a same-name mapping and require explicit columns if ambiguity remains or a SQLite shorthand reference conflicts with the entity primary key (#243)
+- **hectororm/orm**: Preserve unmapped columns when saving a partially mapped entity with GenericMapper (#239)
+- **hectororm/orm**: OrmFactory now uses the SQLite schema generator for SQLite connections and reports unsupported drivers explicitly (#231)
+- **hectororm/orm**: Many-to-many relationships now load both pivot keys and all extra columns without rewriting or copying loaded values on save. A grouped or distinct query keeps selecting the source-side pivot keys only (#241)
+- **hectororm/orm**: Preserve the first letter of the default table name for entities in the global namespace (#242)
+- **hectororm/query**: `fetchAll()` and `fetchColumn()` now yield results without first collecting every row in a PHP array. Driver-side buffering still depends on the PDO configuration. The result now stays active on the connection while the generator is iterated: with unbuffered MySQL queries, any other query on that connection throws a `PDOException` (error 2014) until the generator is exhausted or released; on SQLite, rows written through that connection during the iteration may be yielded. Collect the rows first, e.g. with `iterator_to_array()`, when the loop queries or writes through the same connection (#244)
+- **hectororm/query**: A condition arrow function returning its own fluent group now renders the group once (#234)
+- **hectororm/query**: Static query closures now preserve condition groups and values without binding an object on PHP 8.0+ (#232, #249)
+- **hectororm/query**: INSERT and UPDATE now reject iterable assignment values instead of rendering them as SQL lists (#233)
+
 ## [1.7.0] - 2026-12-13
 
 ### Added

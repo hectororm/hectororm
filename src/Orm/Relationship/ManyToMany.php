@@ -24,6 +24,7 @@ use Hector\Orm\Exception\RelationException;
 use Hector\Orm\Orm;
 use Hector\Orm\Query\Builder;
 use Hector\Query\Component\Conditions;
+use Hector\Query\Helper;
 use Hector\Query\QueryBuilder;
 use Hector\Query\Statement\Expression;
 use Hector\Query\Statement\Quoted;
@@ -181,6 +182,7 @@ class ManyToMany extends Relationship
         $builder = parent::newBuilder();
         $pivotTable = $this->resolvePivotTable($this->pivotTable);
         $aliasPivot = 'p' . ++Orm::$alias;
+        $builder->pivotAlias = $aliasPivot;
 
         try {
             // Define join
@@ -210,6 +212,21 @@ class ManyToMany extends Relationship
                     new Quoted($pivotColumn->getName(tableAlias: $aliasPivot)),
                     PivotData::PIVOT_KEY_PREFIX . $pivotColumn->getName()
                 );
+            }
+
+            // The other columns identify and describe a single pivot row
+            $keyColumns = array_flip($this->pivotSourceColumns) + $this->pivotDiscriminator;
+            foreach ($pivotTable->getColumns() as $pivotColumn) {
+                $name = $pivotColumn->getName();
+                $prefix = isset($keyColumns[$name]) ? PivotData::PIVOT_KEY_PREFIX : PivotData::PIVOT_DATA_PREFIX;
+
+                // Already selected, or named like a target column the pivot value would overwrite once fetched.
+                if (in_array($name, $this->pivotTargetColumns, true) || $targetTable->hasColumn($prefix . $name)) {
+                    continue;
+                }
+
+                // Quoted beforehand: a dot in the column name is not a path separator.
+                $builder->withPivotRowColumn(new Quoted($aliasPivot . '.' . Helper::quote($name)), $prefix . $name);
             }
         } catch (SchemaException $exception) {
             throw new OrmException(
@@ -289,6 +306,10 @@ class ManyToMany extends Relationship
 
     /**
      * @inheritDoc
+     *
+     * Entities carry the keys and the additional columns of their pivot row. Once the builder is grouped or
+     * distinct, a row stands for several pivot rows: only the pivot keys of the source entity are then selected.
+     * The same applies once its WHERE clause is reset, as relationship conditions can then make it distinct.
      */
     public function getBuilder(Entity ...$entities): Builder
     {
@@ -306,10 +327,19 @@ class ManyToMany extends Relationship
             return $this->newBuilder();
         }
 
-        return $this->newBuilder()->whereIn(
-            new Row(...$this->getPivotTargetColumns()),
-            $entityValues
-        );
+        $builder = $this->newBuilder();
+        $columns = $this->getPivotTargetColumns();
+
+        // Qualified with the pivot join of this relationship: the target query may hold a column of the
+        // same name, or already join the pivot table itself.
+        if (null !== $builder->pivotAlias) {
+            $columns = array_map(
+                fn(string $name): Quoted => new Quoted($builder->pivotAlias . '.' . $name),
+                $columns,
+            );
+        }
+
+        return $builder->whereIn(new Row(...$columns), $entityValues);
     }
 
     /**
@@ -352,13 +382,23 @@ class ManyToMany extends Relationship
                 continue;
             }
 
-            $pivotKeys = array_values($pivot->getKeys());
+            $pivotKeys = $pivot->getKeys();
+            $ownerKeys = [];
+            foreach ($this->pivotTargetColumns as $column) {
+                // A builder override may select the owner keys under other aliases: matched by position, as before.
+                if (false === array_key_exists($column, $pivotKeys)) {
+                    $ownerKeys = array_values($pivotKeys);
+                    break;
+                }
+
+                $ownerKeys[] = $pivotKeys[$column];
+            }
 
             foreach ($entities as $entity) {
                 /** @var Related $entityRelated */
                 $entityRelated = $entity['entity']->getRelated();
 
-                if (false === self::keysMatch($entity['columns'], $pivotKeys)) {
+                if (false === self::keysMatch($entity['columns'], $ownerKeys)) {
                     continue;
                 }
 
@@ -402,17 +442,24 @@ class ManyToMany extends Relationship
         /** @var Entity $foreignEntity */
         foreach ($foreign as $foreignEntity) {
             $pivotKeys = $this->getPivotData($entity, $foreignEntity);
-            $pivotExtra = $foreignEntity->getPivot()?->getData() ?? [];
+            $pivotExtra = $foreignEntity->getPivot()?->getExplicitData() ?? [];
 
             if ([] !== $pivotExtra) {
                 // Only exact, non-key column names are safe: integer keys are query builder assignments.
-                $extraColumns ??= array_diff_key(
-                    array_flip($this->resolvePivotTable($this->pivotTable)->getColumnsName()),
-                    $pivotKeys,
+                $pivotTable ??= $this->resolvePivotTable($this->pivotTable);
+                $pivotExtra = array_filter(
+                    $pivotExtra,
+                    static fn($name): bool => is_string($name)
+                        && !array_key_exists($name, $pivotKeys)
+                        && $pivotTable->hasColumn($name)
+                        && false === $pivotTable->getColumn($name)->isGenerated(),
+                    ARRAY_FILTER_USE_KEY,
                 );
-                $pivotExtra = array_intersect_key(
-                    array_filter($pivotExtra, 'is_string', ARRAY_FILTER_USE_KEY),
-                    $extraColumns,
+                // Quoted beforehand: a dot in the column name is not a path separator.
+                $pivotExtra = array_map(
+                    static fn(string $name, mixed $value): array => [new Quoted(Helper::quote($name)), $value],
+                    array_keys($pivotExtra),
+                    $pivotExtra,
                 );
             }
 
