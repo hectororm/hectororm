@@ -14,11 +14,15 @@ declare(strict_types=1);
 
 namespace Hector\Orm\Tests\Entity;
 
+use ArrayObject;
 use DateTime;
 use DateTimeImmutable;
+use DateTimeInterface;
 use DateTimeZone;
+use Generator;
 use Hector\Connection\Connection;
 use Hector\Connection\ConnectionSet;
+use Hector\DataTypes\ExpectedType;
 use Hector\DataTypes\Type\DateTimeType;
 use Hector\Orm\Attributes\HasOne;
 use Hector\Orm\Attributes\Table;
@@ -27,8 +31,10 @@ use Hector\Orm\Entity\Entity;
 use Hector\Orm\Entity\MagicEntity;
 use Hector\Orm\Entity\ReflectionEntity;
 use Hector\Orm\Orm;
+use Hector\Query\Component\Join;
 use Hector\Schema\Generator\Sqlite;
 use Hector\Schema\SchemaContainer;
+use IteratorAggregate;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -249,6 +255,226 @@ class StorageTimezoneTest extends TestCase
         $this->assertSame(1, $query->get()?->id);
     }
 
+    public function testRepeatedNestedRelationshipConditionsUseTheTargetColumnType(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute('CREATE TABLE storage_timezone_reminders (id INTEGER PRIMARY KEY, event_id INTEGER)');
+        $connection->execute(
+            'CREATE TABLE storage_timezone_notifications (id INTEGER PRIMARY KEY, reminder_id INTEGER)'
+        );
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15'), (2, '2026-01-16')"
+        );
+        $connection->execute('INSERT INTO storage_timezone_reminders VALUES (1, 1), (2, 2)');
+        $connection->execute('INSERT INTO storage_timezone_notifications VALUES (1, 1), (2, 2)');
+        $this->createOrm($connection);
+        $day = new DateTimeImmutable('2026-01-15 00:30:00');
+
+        $query = StorageTimezoneNotification::query()
+            ->where('reminder.id', 1)
+            ->where('reminder.event.id', 1)
+            ->whereIn('reminder.event.day', [$day])
+            ->whereBetween('reminder.event.day', $day, $day);
+
+        $this->assertSame(1, $query->get()?->id);
+    }
+
+    public function testExplicitJoinDoesNotUseTheTypeOfTheSameNamedRelationship(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute('CREATE TABLE storage_timezone_reminders (id INTEGER PRIMARY KEY, event_id INTEGER)');
+        $connection->execute('CREATE TABLE storage_timezone_external (id INTEGER PRIMARY KEY, day DATETIME)');
+        $connection->execute('INSERT INTO storage_timezone_reminders VALUES (1, 1)');
+        $connection->execute("INSERT INTO storage_timezone_external VALUES (1, '2026-01-15 12:00:00')");
+        $this->createOrm($connection);
+        $instant = new DateTimeImmutable(self::INSTANT);
+
+        $query = StorageTimezoneReminder::query()
+            ->innerJoin('storage_timezone_external', 'event.id = main.event_id', 'event');
+
+        $this->assertSame(1, (clone $query)->where('event.day', $instant)->get()?->id);
+        $this->assertSame(1, (clone $query)->whereBetween('event.day', $instant, $instant)->get()?->id);
+    }
+
+    public function testReplacingTheJoinComponentClearsItsRelationshipAliases(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute('CREATE TABLE storage_timezone_reminders (id INTEGER PRIMARY KEY, event_id INTEGER)');
+        $connection->execute('CREATE TABLE storage_timezone_external (id INTEGER PRIMARY KEY, day DATETIME)');
+        $connection->execute('INSERT INTO storage_timezone_reminders VALUES (1, 1)');
+        $connection->execute("INSERT INTO storage_timezone_external VALUES (1, '2026-01-15 12:00:00')");
+        $this->createOrm($connection);
+
+        $query = StorageTimezoneReminder::query()->where('event.id', 1)->resetWhere();
+        $query->join = new Join($query);
+        $query->innerJoin('storage_timezone_external', 'event.id = main.event_id', 'event');
+
+        $this->assertSame(1, $query->where('event.day', new DateTimeImmutable(self::INSTANT))->get()?->id);
+    }
+
+    public function testMappedConditionsReadMutableOperandsWhenRendered(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . ' (id, day, starts_at) VALUES '
+            . "(1, '2026-01-15', '2026-01-15 12:00:00'), (2, '2026-01-16', '2026-01-16 12:00:00')"
+        );
+        $this->createOrm($connection);
+
+        $excluded = new ArrayObject();
+        $notIn = StorageTimezoneEvent::query()->whereNotIn('day', $excluded);
+        $excluded[] = '2026-01-15';
+        $this->assertCount(1, $notIn->all());
+        $this->assertSame(2, $notIn->get()?->id);
+
+        $date = new DateTime(self::INSTANT);
+        $comparison = StorageTimezoneEvent::query()->where('starts_at', $date);
+        $range = StorageTimezoneEvent::query()->whereBetween('starts_at', $date, $date);
+        $date->modify('+1 day');
+
+        $this->assertSame(2, $comparison->get()?->id);
+        $this->assertSame(2, $range->get()?->id);
+        $date->modify('-1 day');
+        $this->assertSame(1, $comparison->get()?->id);
+        $this->assertSame(1, $range->get()?->id);
+    }
+
+    public function testMappedInRendersGeneratorOnlyOnceAndPreservesEmptyListSemantics(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15'), (2, '2026-01-16')"
+        );
+        $this->createOrm($connection);
+        $date = new DateTime('2026-01-15 00:30:00');
+        $runs = 0;
+        $values = static function () use ($date, &$runs): iterable {
+            ++$runs;
+            yield $date;
+        };
+        $in = StorageTimezoneEvent::query()->whereIn('day', $values());
+
+        $this->assertSame(0, $runs);
+        $this->assertSame(1, $in->get()?->id);
+        $date->modify('+1 day');
+        $this->assertSame(2, $in->get()?->id);
+        $this->assertSame(1, $runs);
+
+        $empty = static function (): iterable {
+            yield from [];
+        };
+        $this->assertCount(0, StorageTimezoneEvent::query()->whereIn('day', $empty())->all());
+        $this->assertCount(2, StorageTimezoneEvent::query()->whereNotIn('day', $empty())->all());
+    }
+
+    public static function generatorDatesProvider(): iterable
+    {
+        yield 'day changes' => [
+            '2026-01-15 00:30:00',
+            static fn(DateTime $date): DateTime|false => $date->modify('+1 day'),
+        ];
+        yield 'timezone changes without changing the instant' => [
+            '2026-01-16T00:30:00+01:00',
+            static fn(DateTime $date): DateTime => $date->setTimezone(new DateTimeZone('America/New_York')),
+        ];
+    }
+
+    /** @dataProvider generatorDatesProvider */
+    public function testMappedInKeepsTheDateAtEachGeneratorYield(string $initial, callable $mutate): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15'), (2, '2026-01-16')"
+        );
+        $orm = $this->createOrm($connection);
+        // Keep the timezone of each operand so the same instant can produce two calendar dates.
+        $orm->getTypes()->add('date', new class ('Y-m-d') extends DateTimeType {
+            public function toSchema(mixed $value, ?ExpectedType $expected = null): ?string
+            {
+                return $value instanceof DateTimeInterface ? $value->format('Y-m-d') : parent::toSchema($value, $expected);
+            }
+        });
+        $values = static function () use ($initial, $mutate): Generator {
+            $day = new DateTime($initial);
+            yield $day;
+            $mutate($day);
+            yield $day;
+        };
+        $query = StorageTimezoneEvent::query()->whereIn('day', $values());
+
+        $this->assertCount(2, $query->all());
+        $this->assertCount(2, $query->all());
+    }
+
+    public function testMappedInPassesAnUncloneableDateSubclassToTheMappedType(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute(
+            'INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15'), (2, '2026-01-16')"
+        );
+        $orm = $this->createOrm($connection);
+        $type = new class ('Y-m-d') extends DateTimeType {
+            public array $formatted = [];
+
+            public function toSchema(mixed $value, ?ExpectedType $expected = null): ?string
+            {
+                if ($value instanceof DateTime && isset($value->calendarDay)) {
+                    $this->formatted[] = $value->calendarDay;
+
+                    return $value->calendarDay;
+                }
+
+                return parent::toSchema($value, $expected);
+            }
+        };
+        $orm->getTypes()->add('date', $type);
+        $date = new class ('2026-01-15 00:30:00') extends DateTime {
+            public string $calendarDay = '2026-01-16';
+
+            private function __clone(): void
+            {
+            }
+        };
+        $values = static function () use ($date): Generator {
+            yield $date;
+            $date->calendarDay = '2026-01-16';
+            yield $date;
+        };
+        $query = StorageTimezoneEvent::query()->whereIn('day', $values());
+        $date->calendarDay = '2026-01-15';
+
+        $this->assertCount(2, $query->all());
+        $this->assertSame(['2026-01-15', '2026-01-16'], $type->formatted);
+        $this->assertCount(2, $query->all());
+        $date->calendarDay = '2026-01-15';
+        $this->assertSame(1, (clone $query)->get()?->id);
+        $this->assertCount(1, $query->all());
+    }
+
+    public function testMappedInCanRerenderAnAggregateHoldingASingleGenerator(): void
+    {
+        $connection = $this->createConnection('UTC');
+        $connection->execute('INSERT INTO ' . self::TABLE . " (id, day) VALUES (1, '2026-01-15')");
+        $this->createOrm($connection);
+        $values = static function (): Generator {
+            yield new DateTimeImmutable('2026-01-15 00:30:00');
+        };
+        $list = new class ($values()) implements IteratorAggregate {
+            public function __construct(private Generator $values)
+            {
+            }
+
+            public function getIterator(): Generator
+            {
+                return $this->values;
+            }
+        };
+        $query = StorageTimezoneEvent::query()->whereIn('day', $list);
+
+        $this->assertSame(1, $query->get()?->id);
+        $this->assertSame(1, (clone $query)->get()?->id);
+    }
+
     public function testTypeTimezoneIsTheTimezoneOfReturnedObjects(): void
     {
         $connection = $this->createConnection('UTC');
@@ -419,4 +645,12 @@ class StorageTimezoneReminder extends Entity
 {
     public ?int $id = null;
     public ?int $event_id = null;
+}
+
+#[Table('storage_timezone_notifications', 'main')]
+#[HasOne(StorageTimezoneReminder::class, 'reminder', ['reminder_id' => 'id'])]
+class StorageTimezoneNotification extends Entity
+{
+    public ?int $id = null;
+    public ?int $reminder_id = null;
 }

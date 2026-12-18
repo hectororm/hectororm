@@ -26,6 +26,8 @@ class Join extends AbstractComponent
     public const RIGHT_JOIN = 'RIGHT';
 
     private array $joins = [];
+    /** @var array<string, object> */
+    private array $aliasOrigins = [];
 
     /**
      * Join.
@@ -67,6 +69,18 @@ class Join extends AbstractComponent
         }
 
         return false;
+    }
+
+    /** @internal */
+    public function setAliasOrigin(string $alias, object $origin): void
+    {
+        $this->aliasOrigins[Helper::unquote($alias)] = $origin;
+    }
+
+    /** @internal */
+    public function getAliasOrigin(string $alias): ?object
+    {
+        return $this->aliasOrigins[Helper::unquote($alias)] ?? null;
     }
 
     /**
