@@ -140,6 +140,10 @@ class OrmFactory
      */
     public static function schemaContainer(Connection $connection, string ...$schemas): SchemaContainer
     {
+        if ([] === $schemas) {
+            return new SchemaContainer();
+        }
+
         $driver = $connection->getDriverInfo()->getDriver();
         $generator = match ($driver) {
             'mysql', 'mariadb', 'vitess' => new MySQL($connection),
