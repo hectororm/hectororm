@@ -77,6 +77,14 @@ class OrmFactoryTest extends TestCase
         $this->assertSame('invoice', $orm->getSchemaContainer()->getTable('invoice', 'main')->getName());
     }
 
+    public function testOrmWithoutSchemasDoesNotConnect(): void
+    {
+        // An empty DSN makes any connection attempt throw.
+        $orm = OrmFactory::orm(['dsn' => '', 'schemas' => []], null);
+
+        $this->assertCount(0, $orm->getSchemaContainer());
+    }
+
     public function testSchemaContainerRejectsAnUnsupportedDriver(): void
     {
         $connection = $this->createMock(Connection::class);
