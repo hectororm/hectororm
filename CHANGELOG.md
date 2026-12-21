@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-21
+
+### Fixed
+
+- **hectororm/orm**: `OrmFactory::orm()` and `OrmFactory::schemaContainer()` no longer open a database connection when the schema list is empty (#260)
+
 ## [1.7.1] - 2026-12-17
 
 ### Changed
