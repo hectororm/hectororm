@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Convert date/time operands in entity WHERE conditions through the mapped column type at render time when the column is a string reference to the queried entity or an ORM relationship. This includes direct comparisons, iterables passed directly to IN / NOT IN, and BETWEEN / NOT BETWEEN ranges (#215)
 
+## [1.7.2] - 2026-12-21
+
+### Fixed
+
+- `OrmFactory::orm()` and `OrmFactory::schemaContainer()` no longer open a database connection when the schema list is empty (#260)
+
 ## [1.7.1] - 2026-12-17
 
 ### Changed
