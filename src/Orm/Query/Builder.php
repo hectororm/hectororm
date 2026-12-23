@@ -26,6 +26,7 @@ use Hector\Orm\Pagination\BuilderCursorPaginator;
 use Hector\Orm\Pagination\BuilderOffsetPaginator;
 use Hector\Orm\Pagination\BuilderRangePaginator;
 use Hector\Orm\Query\Component\Conditions;
+use Hector\Orm\Relationship\Relationship;
 use Hector\Pagination\PaginationInterface;
 use Hector\Pagination\Request\CursorPaginationRequest;
 use Hector\Pagination\Request\OffsetPaginationRequest;
@@ -109,6 +110,20 @@ class Builder extends QueryBuilder
         $this->from(new Quoted($table->getFullName()), static::FROM_ALIAS);
 
         return $this;
+    }
+
+    /** @internal */
+    public function rememberRelationshipJoin(string $alias, Relationship $relationship): void
+    {
+        $this->join->setAliasOrigin($alias, $relationship);
+    }
+
+    /** @internal */
+    public function getJoinedRelationship(string $alias): ?Relationship
+    {
+        $origin = $this->join->getAliasOrigin($alias);
+
+        return $origin instanceof Relationship ? $origin : null;
     }
 
     /**

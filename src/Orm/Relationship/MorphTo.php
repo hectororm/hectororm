@@ -261,6 +261,7 @@ class MorphTo extends Relationship
         $conditions[] = $morphConditions;
 
         $builder->leftJoin(new Quoted($targetTable->getFullName()), $conditions, $alias);
+        $builder->rememberRelationshipJoin($alias, $this);
 
         return $alias;
     }

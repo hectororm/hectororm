@@ -208,6 +208,7 @@ abstract class RegularRelationship extends Relationship
             }
 
             $builder->leftJoin($tableName, $conditions, $alias);
+            $builder->rememberRelationshipJoin($alias, $this);
         }
 
         return $alias;

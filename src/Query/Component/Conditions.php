@@ -18,6 +18,7 @@ use Closure;
 use Countable;
 use Hector\Connection\Bind\BindParamList;
 use Hector\Connection\Driver\DriverInfo;
+use Hector\Query\DeferredValue;
 use Hector\Query\Select;
 use Hector\Query\CompoundStatementInterface;
 use Hector\Query\StatementInterface;
@@ -145,9 +146,10 @@ class Conditions extends AbstractComponent implements CompoundStatementInterface
         $statement = '';
 
         foreach ($this->conditions as &$condition) {
+            $value = DeferredValue::resolve($condition['value']);
             // An empty IN / NOT IN list would render an invalid "IN (  )"; emit a
             // constant condition instead: IN [] is always false, NOT IN [] always true.
-            if (null !== ($emptyInStatement = $this->getEmptyInStatement($condition))) {
+            if (null !== ($emptyInStatement = $this->getEmptyInStatement($condition['operator'], $value))) {
                 if (!empty($statement)) {
                     $statement .= ' ' . $condition['link'] . ' ';
                 }
@@ -172,8 +174,8 @@ class Conditions extends AbstractComponent implements CompoundStatementInterface
 
             $statement .= ' ' . $condition['operator'];
 
-            if (null !== $condition['value']) {
-                $statement .= ' ' . $this->getSubStatementValue($condition['value'], $bindParams, $driverInfo);
+            if (null !== $value) {
+                $statement .= ' ' . $this->getSubStatementValue($value, $bindParams, $driverInfo);
             }
         }
 
@@ -188,19 +190,18 @@ class Conditions extends AbstractComponent implements CompoundStatementInterface
      * "IN (  )" clause. The operator comparison is case-insensitive since callers may
      * pass it in any case through the generic where()/having().
      *
-     * @param array $condition
+     * @param string|null $operator
+     * @param mixed $value
      *
      * @return string|null
      */
-    private function getEmptyInStatement(array $condition): ?string
+    private function getEmptyInStatement(?string $operator, mixed $value): ?string
     {
-        $operator = is_string($condition['operator']) ? strtoupper(trim($condition['operator'])) : null;
+        $operator = null === $operator ? null : strtoupper(trim($operator));
 
         if ('IN' !== $operator && 'NOT IN' !== $operator) {
             return null;
         }
-
-        $value = $condition['value'];
 
         if (!is_iterable($value)) {
             return null;

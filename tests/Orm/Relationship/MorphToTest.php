@@ -576,6 +576,18 @@ class MorphToTest extends TestCase
         );
     }
 
+    public function testExplicitJoinCanReuseTheNameOfAPolymorphicRelationship(): void
+    {
+        $query = ToComment::query()->innerJoin(
+            'morphto_article',
+            "commentable.id = main.commentable_id AND main.commentable_type = 'article'",
+            'commentable',
+        );
+
+        $this->assertSame(4, (clone $query)->where('commentable.id', 2)->get()?->id);
+        $this->assertSame(4, (clone $query)->whereBetween('commentable.id', 2, 2)->get()?->id);
+    }
+
     public function testConditionThroughSeveralTargetsIsRejected(): void
     {
         $this->expectException(RelationException::class);
